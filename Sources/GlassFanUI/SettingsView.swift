@@ -91,7 +91,7 @@ struct SettingsView: View {
                              : L10n.t("Настройки появятся, когда демон будет установлен.",
                                       "These appear once the daemon is installed."))
                 .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
         }
     }
 
@@ -133,7 +133,8 @@ struct SettingsView: View {
                     .replacingOccurrences(of: "-", with: "\u{2212}"),
                 value: $window.tint, range: GlassStyle.tintRange, step: nil,
                 footnote: L10n.t("Регулирует подложку окна. Карточки всегда прозрачные.",
-                                 "Adjusts the window backing. The cards stay clear.")
+                                 "Adjusts the window backing. The cards stay clear."),
+                neutral: 0
             )
         }
     }
@@ -211,7 +212,7 @@ struct SettingsView: View {
                 Text(L10n.t("Логика управления живёт в демоне, так что без обновления новые возможности не действуют.",
                             "The control logic lives in the daemon, so until it is updated the new behaviour does not apply."))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(L10n.t("Обновить", "Update")) { installer.install() }
                     .buttonStyle(.glassProminent)
@@ -229,7 +230,7 @@ struct SettingsView: View {
                 Text(L10n.t("Не установлено. Без этого приложение не видит ни датчиков, ни вентиляторов.",
                             "Not installed. Without it the app can see neither sensors nor fans."))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(L10n.t("Установить", "Install")) { installer.install() }
                     .buttonStyle(.glassProminent)
@@ -244,7 +245,7 @@ struct SettingsView: View {
                 }
                 .font(.system(size: 12))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
             }
         }
     }
@@ -262,7 +263,7 @@ struct SettingsView: View {
             Text(L10n.t("Если что-то не так: все вентиляторы в авто, управление\u{00A0}— системе.",
                         "If something looks wrong: every fan back on auto, the system in charge."))
                 .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -280,7 +281,7 @@ private struct SettingsToggle: View {
                 Text(title).font(.system(size: 13))
                 Text(note)
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.55))
+                    .foregroundStyle(Palette.quiet)
             }
             Spacer(minLength: 0)
             Toggle(title, isOn: $isOn)

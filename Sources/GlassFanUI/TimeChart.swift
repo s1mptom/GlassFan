@@ -134,7 +134,7 @@ struct TimeChart: View {
                     if let number = value.as(Double.self) {
                         Text(valueFormat(number))
                             .font(.system(size: 11))
-                            .foregroundStyle(Palette.ink.opacity(0.45))
+                            .foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -181,7 +181,7 @@ struct TimeChart: View {
             if let date = value.as(Date.self), limit.map({ date <= $0 }) ?? true {
                 Text(date, format: .dateTime.hour().minute())
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
             }
         }
     }
@@ -283,7 +283,7 @@ struct ChartTooltip: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(date, format: .dateTime.hour().minute().second())
                 .font(.system(size: 11))
-                .foregroundStyle(Palette.ink.opacity(0.45))
+                .foregroundStyle(Palette.quiet)
             ForEach(entries.indices, id: \.self) { index in
                 let entry = entries[index]
                 HStack(spacing: 7) {
@@ -323,14 +323,14 @@ struct ChartLegend: View {
                     Text(format(values.indices.contains(index) ? values[index] : nil))
                         .font(.system(size: 11.5))
                         .monospacedDigit()
-                        .foregroundStyle(Palette.ink.opacity(0.42))
+                        .foregroundStyle(Palette.quiet)
                 }
             }
             Spacer(minLength: 8)
             if let trailing {
                 Text(trailing)
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.28))
+                    .foregroundStyle(Palette.quiet)
             }
         }
     }

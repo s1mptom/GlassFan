@@ -77,7 +77,7 @@ struct FansView: View {
                 if let note = client.config?.profile.note {
                     Text(note)
                         .font(.system(size: 11))
-                        .foregroundStyle(Palette.ink.opacity(0.5))
+                        .foregroundStyle(Palette.quiet)
                 }
             }
             if fans.count > 1 {
@@ -117,7 +117,7 @@ struct FansView: View {
                 HStack(spacing: 6) {
                     Text(SensorCatalog.smcZoneName(target.zone))
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Palette.ink.opacity(0.55))
+                        .foregroundStyle(Palette.quiet)
                     Spacer(minLength: 0)
                     Text(Format.temperature(target.target))
                         .font(.system(size: 11.5, weight: .medium))
@@ -128,7 +128,7 @@ struct FansView: View {
             Text(L10n.t("Температура, к которой ведёт штатное управление",
                         "What the automatic control steers towards"))
                 .font(.system(size: 11))
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .card(padding: 14)
@@ -152,21 +152,17 @@ struct FansView: View {
                     Text(modeCaption(item))
                         .font(.system(size: 12))
                         .foregroundStyle(item.alerting ? Palette.critical
-                                         : item.forced ? Palette.calm : Palette.ink.opacity(0.5))
+                                         : item.forced ? Palette.calm : Palette.quiet)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                    .fill(Palette.ink.opacity(isSelected ? 0.075
-                                              : (hoveredFan == item.index ? 0.055 : 0.03)))
-                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                        .strokeBorder(Palette.ink.opacity(isSelected ? 0.16
-                                                          : (hoveredFan == item.index ? 0.12 : 0.07)),
-                                      lineWidth: 0.5))
-            )
+                    .fill(Palette.ink.opacity(isSelected ? 0.075 : hoveredFan == item.index ? 0.055 : 0.03))
+                CardGround().opacity(isSelected ? 1 : 0.6)
+            }
             .animation(.spring(response: 0.3, dampingFraction: 0.85), value: fan?.index)
             .contentShape(Rectangle())
         }
@@ -286,11 +282,11 @@ struct FansView: View {
             Text(L10n.t("Обороты за последние 30 минут", "Its speed over the last 30 minutes, rpm"))
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
             FanSparkline(samples: samples, fan: fan.index, maxRPM: fan.limits.maxRPM,
                          gap: ChartSampling.breakGap(window: window, limit: 240,
                                                      pollInterval: client.config?.pollInterval ?? 1),
-                         tint: Palette.ink.opacity(0.5))
+                         tint: Palette.quiet)
                 .background {
                     // Stopped, half and full speed, to read the line against.
                     VStack(spacing: 0) {
@@ -305,7 +301,7 @@ struct FansView: View {
         }
         .padding(Metrics.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(panelBackground)
+        .background(CardGround())
     }
 
     private func speedLine(_ rpm: Double) -> some View {
@@ -314,7 +310,7 @@ struct FansView: View {
                 Text(Format.rpm(rpm))
                     .font(.system(size: 10))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize()
                     .padding(.bottom, 3)
             }
@@ -330,7 +326,7 @@ struct FansView: View {
                     .foregroundStyle(Palette.ink)
                 Text(L10n.t("об/мин", "rpm"))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .foregroundStyle(Palette.quiet)
                     .offset(y: -18)
                 // Rounded in the binding rather than declared as a step, which would
                 // have the control draw a tick for every fifty rpm across the range.
@@ -346,7 +342,7 @@ struct FansView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(panelBackground)
+        .background(CardGround())
     }
 
     private func curvePanel(_ fan: FanReading, _ settings: Binding<FanSettings>) -> some View {
@@ -357,7 +353,7 @@ struct FansView: View {
                 VStack(spacing: 14) {
                     Text(L10n.t("Кривая ещё не задана", "No curve yet"))
                         .font(.system(size: 13))
-                        .foregroundStyle(Palette.ink.opacity(0.55))
+                        .foregroundStyle(Palette.quiet)
                     Button(L10n.t("Создать кривую", "Create a curve")) {
                         settings.wrappedValue.curves[editing.wrappedValue].curve = .starter(maxRPM: fan.limits.maxRPM)
                         client.commit()
@@ -383,7 +379,7 @@ struct FansView: View {
                 .padding(16)
             }
         }
-        .background(panelBackground)
+        .background(CardGround())
     }
 
     /// Which of a fan's curves is being edited, kept per fan and within its curves.
@@ -392,13 +388,6 @@ struct FansView: View {
             get: { min(editingCurve[fan.index] ?? 0, settings(for: fan).curves.count - 1) },
             set: { editingCurve[fan.index] = $0 }
         )
-    }
-
-    private var panelBackground: some View {
-        RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-            .fill(Palette.ink.opacity(0.045))
-            .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                .strokeBorder(Palette.ink.opacity(0.09), lineWidth: 0.5))
     }
 
     // MARK: Config plumbing
@@ -526,7 +515,7 @@ struct SensorPicker: View {
                      ? L10n.t("ничего не выбрано", "none chosen")
                      : L10n.t("выбрано: \(selection.count)", "\(selection.count) chosen"))
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .foregroundStyle(Palette.quiet)
                     .padding(.leading, 4)
                 Spacer()
                 if !selection.isEmpty {
@@ -547,7 +536,7 @@ struct SensorPicker: View {
                 .foregroundStyle(Palette.ink.opacity(0.25))
             Text(L10n.t("Ничего не нашлось", "Nothing matches"))
                 .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.4))
+                .foregroundStyle(Palette.quiet)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -595,14 +584,14 @@ struct SensorPicker: View {
                 Text(sensor.key)
                     .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .foregroundStyle(Palette.quiet)
 
                 Spacer(minLength: 8)
 
                 Text(Format.temperatureFine(sensor.value))
                     .font(.system(size: 11.5))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.ink.opacity(0.55))
+                    .foregroundStyle(Palette.quiet)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -630,7 +619,7 @@ struct NoFansNotice: View {
             Text(L10n.t("Он охлаждается пассивно — управлять здесь нечем, но все датчики температуры на месте.",
                         "It is cooled passively, so there is nothing to control - but every temperature sensor is still here."))
                 .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.45))
+                .foregroundStyle(Palette.quiet)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
                 .fixedSize(horizontal: false, vertical: true)

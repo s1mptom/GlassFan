@@ -163,7 +163,7 @@ struct CurveEditor: View {
                  : L10n.t("\(Format.rpm(shown)) · ниже не крутит", "\(Format.rpm(shown)) · will not go below"))
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink.opacity(0.45))
+                .foregroundStyle(Palette.quiet)
                 .frame(width: plot.width, alignment: .trailing)
                 .position(x: plot.midX, y: y - 9)
         }
@@ -362,7 +362,7 @@ struct CurveEditor: View {
                 let label = context.resolve(Text(Format.temperature(temp))
                     .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(role == .idle ? Palette.ink.opacity(0.45) : role.colour))
+                    .foregroundStyle(role == .idle ? Palette.quiet : role.colour))
                 // Under the line when there is no room over it: the canvas ends there.
                 context.draw(label, at: CGPoint(x: at.x + 9, y: at.y < plot.minY + 14 ? at.y + 9 : at.y - 9),
                              anchor: .leading)
@@ -448,13 +448,13 @@ struct CurveEditor: View {
             // the plot is always there and in nobody's way.
             Text(clickHint)
                 .font(.system(size: 11))
-                .foregroundStyle(Palette.ink.opacity(0.45))
+                .foregroundStyle(Palette.quiet)
                 .fixedSize()
                 .offset(x: plot.minX, y: plot.maxY + 28)
             ForEach(axis.ticks, id: \.self) { temperature in
                 Text("\(Int(temperature))°")
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
                     .position(x: position(CurvePoint(temperature: temperature, rpm: limits.minRPM), in: plot).x,
                               y: plot.maxY + 13)
             }
@@ -462,7 +462,7 @@ struct CurveEditor: View {
                 Text(Format.rpm(fraction * limits.maxRPM))
                     .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize()
                     .frame(width: 28, alignment: .trailing)
                     .position(x: plot.minX - 22, y: plot.maxY - plot.height * fraction)
@@ -565,7 +565,7 @@ private struct CurveReadout: View {
                 .foregroundStyle(Palette.ink)
             Text(caption)
                 .font(.system(size: 11))
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
         }
     }
 }

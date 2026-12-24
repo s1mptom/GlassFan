@@ -26,6 +26,8 @@ struct LabelledSlider: View {
     var step: Double?
     var footnote: String?
     var tint: Color = Palette.calm
+    /// Where the scale has its middle, for one that goes both ways: the bar grows from there.
+    var neutral: Double?
 
     /// Snaps to `step` without handing it to the control, which would make it draw
     /// a tick for every stop.
@@ -46,14 +48,15 @@ struct LabelledSlider: View {
                 Spacer(minLength: 12)
                 FixedReadout(text: valueText, color: Palette.ink.opacity(0.9))
             }
-            Slider(value: stepped, in: range)
+            Slider(value: stepped, in: range, neutralValue: neutral) { Text(title) }
+                .labelsHidden()
                 .tint(tint)
                 .accessibilityLabel(title)
                 .accessibilityValue(valueText)
             if let footnote {
                 Text(footnote)
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -90,15 +93,14 @@ struct HeldEdit<Value, Content: View>: View {
     }
 }
 
-/// Uppercase section caption used instead of boxed cards.
+/// The heading of a card, in sentence case as the system sets its own.
 struct SectionCaption: View {
     let text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .medium))
-            .tracking(0.7)
-            .foregroundStyle(Palette.ink.opacity(0.5))
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.ink.opacity(0.88))
     }
 }
 
@@ -194,12 +196,12 @@ struct SensorChip: View {
             Text(Format.temperature(value))
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Palette.ink.opacity(0.45))
+                        .foregroundStyle(Palette.quiet)
                         .frame(width: 14, height: 14)
                         .contentShape(Circle())
                 }
@@ -231,7 +233,7 @@ struct GlassSearchField: View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.ink.opacity(0.42))
+                .foregroundStyle(Palette.quiet)
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
@@ -254,12 +256,11 @@ struct GlassSearchField: View {
         }
         .animation(.easeOut(duration: 0.15), value: text.isEmpty)
         .padding(.horizontal, 13)
-        .padding(.vertical, 8)
+        .frame(height: 28)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            Capsule()
                 .fill(Palette.ink.opacity(0.06))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Palette.ink.opacity(0.11), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Palette.ink.opacity(0.11), lineWidth: 0.5))
         )
     }
 }

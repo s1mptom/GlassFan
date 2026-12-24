@@ -172,7 +172,7 @@ struct SensorsView: View {
                 Text(L10n.t("Отметьте датчик значком графика слева от названия.",
                             "Mark a sensor with the chart icon to the left of its name."))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
             } else if listing.hiddenMatches > 0 {
                 // The search found something, just not under this filter: say so,
                 // instead of "nothing" for a sensor that is one click away.
@@ -187,7 +187,7 @@ struct SensorsView: View {
                 Text(L10n.t("Попробуйте другое название или ключ датчика.",
                             "Try another name, or the sensor key."))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -240,7 +240,7 @@ struct SensorsView: View {
             Text(L10n.t("\(listing.shown) из \(total)", "\(listing.shown) of \(total)"))
                 .font(.system(size: 12))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
                 .contentTransition(.identity)
                 .frame(minWidth: 64, alignment: .trailing)
         }
@@ -291,12 +291,11 @@ struct SensorsView: View {
             // title still ends exactly over the numbers beneath it.
             HStack(spacing: 4) {
                 if column == .temperature { arrow(visible: active) }
-                Text(title.uppercased())
-                    .font(.system(size: 11, weight: .medium))
-                    .tracking(0.6)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
                 if column != .temperature { arrow(visible: active) }
             }
-            .foregroundStyle(Palette.ink.opacity(active ? 0.75 : 0.45))
+            .foregroundStyle(active ? Palette.ink.opacity(0.8) : Palette.quiet)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }

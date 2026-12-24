@@ -79,7 +79,7 @@ struct MenuBarPanel: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(L10n.t("Вент. \(fan.index + 1)", "Fan \(fan.index + 1)"))
                             .font(.system(size: 10))
-                            .foregroundStyle(Palette.ink.opacity(0.5))
+                            .foregroundStyle(Palette.quiet)
                         Text(Format.rpm(fan.actualRPM))
                             .font(.system(size: 17, weight: .semibold))
                             .monospacedDigit()
@@ -172,7 +172,7 @@ struct MenuBarPanel: View {
                     .foregroundStyle(absence.isTransient ? Palette.ink.opacity(0.85) : Palette.heat)
                 Text(hint(for: absence))
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

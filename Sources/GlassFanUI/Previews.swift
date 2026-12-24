@@ -94,7 +94,7 @@ private struct PreviewShell: View {
                 Text(Format.rpm(rpm))
                     .font(.system(size: 10))
                     .monospacedDigit()
-                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .foregroundStyle(Palette.quiet)
             }
         }
     }
@@ -130,7 +130,7 @@ private struct PreviewShell: View {
                                 .monospacedDigit()
                             Text("frost \(Int(frost * 100)) · tone \(Int(tone * 100))")
                                 .font(.system(size: 8))
-                                .foregroundStyle(Palette.ink.opacity(0.55))
+                                .foregroundStyle(Palette.quiet)
                         }
                         .foregroundStyle(Palette.ink)
                     }

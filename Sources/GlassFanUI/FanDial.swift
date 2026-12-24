@@ -204,8 +204,8 @@ struct FanDial: View {
                         // animate its own readout has argued itself out of a job.
                     if showsCaption {
                         Text(L10n.t("об/мин", "rpm"))
-                            .font(.system(size: size * 0.08))
-                            .foregroundStyle(Palette.ink.opacity(0.4))
+                            .font(.system(size: max(10, size * 0.08)))
+                            .foregroundStyle(Palette.quiet)
                             .offset(y: -2)
                     }
                 }

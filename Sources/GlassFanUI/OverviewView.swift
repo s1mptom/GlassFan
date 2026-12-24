@@ -68,7 +68,7 @@ struct OverviewView: View {
                 Text(L10n.t("Пассивное охлаждение — в этом Mac нет вентиляторов",
                             "Passive cooling - this Mac has no fans"))
                     .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .riseIn(0.02)
             }
             statsRow.riseIn(0.10)
@@ -120,11 +120,11 @@ struct OverviewView: View {
                                     "up to \(Format.rpm(fan.limits.maxRPM)) rpm"))
                             .font(.system(size: 11))
                             .monospacedDigit()
-                            .foregroundStyle(Palette.ink.opacity(0.5))
+                            .foregroundStyle(Palette.quiet)
                             .lineLimit(1)
                         FanSparkline(samples: samples, fan: fan.index, maxRPM: fan.limits.maxRPM, gap: gap,
                                      tint: fan.alerting ? Palette.critical
-                                         : fan.forced ? Palette.calm : Palette.ink.opacity(0.45))
+                                         : fan.forced ? Palette.calm : Palette.quiet)
                     }
                     // Room for the maximum on one line, where there are only two to a row.
                     .frame(minWidth: fans.count > 2 ? nil : 90, maxWidth: .infinity, maxHeight: .infinity)
@@ -296,7 +296,7 @@ struct DataHint: View {
                 ProgressView().controlSize(.small)
                 Text(L10n.t("Собираю данные…", "Collecting data…"))
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
             }
             Spacer()
         }
@@ -325,7 +325,7 @@ struct DaemonAbsenceView: View {
         VStack(spacing: 14) {
             Image(systemName: absence == .silent ? "exclamationmark.triangle" : "fan.badge.automatic")
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(absence == .silent ? Palette.heat : Palette.ink.opacity(0.55))
+                .foregroundStyle(absence == .silent ? Palette.heat : Palette.quiet)
 
             Text(absence.title)
                 .font(.system(size: 17, weight: .medium))
@@ -333,7 +333,7 @@ struct DaemonAbsenceView: View {
 
             Text(absence.detail)
                 .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.5))
+                .foregroundStyle(Palette.quiet)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 430)
                 .fixedSize(horizontal: false, vertical: true)

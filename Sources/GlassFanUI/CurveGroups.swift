@@ -49,7 +49,7 @@ struct CurveGroups: View {
 
             Text(footnote)
                 .font(.system(size: 11))
-                .foregroundStyle(nothingChosen ? Palette.heat.opacity(0.9) : Palette.ink.opacity(0.45))
+                .foregroundStyle(nothingChosen ? Palette.heat.opacity(0.9) : Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .card(padding: 14)
@@ -84,7 +84,7 @@ struct CurveGroups: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Palette.ink.opacity(0.45))
+                    .foregroundStyle(Palette.quiet)
                     .help(L10n.t("Убрать кривую \(index + 1)", "Remove curve \(index + 1)"))
                 }
                 addSensor(index)
@@ -92,7 +92,7 @@ struct CurveGroups: View {
             if curves[index].sensorKeys.isEmpty {
                 Text(L10n.t("Нет датчиков — кривая не работает", "No sensors, so this curve does nothing"))
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.ink.opacity(0.5))
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 chips(index)

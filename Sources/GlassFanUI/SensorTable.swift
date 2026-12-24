@@ -265,8 +265,8 @@ private final class SensorRowView: NSView, NSViewToolTipOwner {
         let base = Self.ink.usingColorSpace(.sRGB) ?? Self.ink
         func ink(_ opacity: Double) -> NSColor { base.withAlphaComponent(opacity) }
         guard let value = line.value else {
-            return write(line.name.uppercased(), .systemFont(ofSize: 11, weight: .medium), ink(0.5),
-                         in: NSRect(x: Metrics.inset, y: 14, width: bounds.width - 2 * Metrics.inset, height: 14), tracking: 0.7)
+            return write(line.name, .systemFont(ofSize: 13, weight: .semibold), ink(0.88),
+                         in: NSRect(x: Metrics.inset, y: 12, width: bounds.width - 2 * Metrics.inset, height: 17))
         }
         if let symbol {
             symbol.draw(in: NSRect(x: marker.midX - symbol.size.width / 2, y: marker.midY - symbol.size.height / 2,
@@ -279,7 +279,7 @@ private final class SensorRowView: NSView, NSViewToolTipOwner {
         write(line.name, .systemFont(ofSize: 13), ink(line.tracked ? 0.9 : line.essential ? 0.78 : 0.55),
               in: NSRect(x: name.minX, y: 8, width: name.width, height: 16))
         let key = NSRect(x: name.maxX + SensorTable.spacing, y: 8.5, width: SensorTable.keyWidth, height: 15)
-        write(line.id, Self.keyFont, ink(0.4), in: key)
+        write(line.id, Self.keyFont, Palette.quietInk, in: key)
         let reading = NSRect(x: bounds.width - Metrics.inset - 66, y: 8, width: 66, height: 16)
         write(Format.temperatureFine(value), Self.digits, ink(line.tracked ? 1 : 0.78), in: reading, .right)
 
@@ -302,14 +302,12 @@ private final class SensorRowView: NSView, NSViewToolTipOwner {
     }
 
     private func write(_ text: String, _ font: NSFont, _ colour: NSColor, in frame: NSRect,
-                       _ alignment: NSTextAlignment = .left, tracking: CGFloat = 0) {
+                       _ alignment: NSTextAlignment = .left) {
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
         style.lineBreakMode = .byTruncatingMiddle
-        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: colour, .paragraphStyle: style]
-        // Nought is not "as the font has it" but no kerning at all.
-        if tracking != 0 { attributes[.kern] = tracking }
-        (text as NSString).draw(with: frame, options: .usesLineFragmentOrigin, attributes: attributes)
+        (text as NSString).draw(with: frame, options: .usesLineFragmentOrigin,
+                                attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: style])
     }
 
     // MARK: Told in words

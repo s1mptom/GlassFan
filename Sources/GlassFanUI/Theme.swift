@@ -48,12 +48,31 @@ extension View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                    .fill(Palette.ink.opacity(0.045))
-                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                        .strokeBorder(Palette.ink.opacity(0.09), lineWidth: 0.5))
-            )
+            .background(CardGround())
+    }
+}
+
+/// What a card stands on: a sheet lit from the top left, as the system's glass is. Drawn
+/// rather than made of glass: a dozen panes of it would each blur the window every frame.
+struct CardGround: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+        let light = scheme == .light
+        shape
+            .fill(LinearGradient(colors: [.white.opacity(light ? 0.42 : 0.085), .white.opacity(light ? 0.16 : 0.03)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(shape.strokeBorder(
+                LinearGradient(stops: [
+                    .init(color: .white.opacity(light ? 0.95 : 0.34), location: 0),
+                    .init(color: .white.opacity(light ? 0.4 : 0.12), location: 0.22),
+                    .init(color: .white.opacity(light ? 0.25 : 0.06), location: 0.7),
+                    .init(color: .white.opacity(light ? 0.7 : 0.2), location: 1),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 0.75))
+            // White on a light window has no edge of its own.
+            .overlay(shape.strokeBorder(Color.black.opacity(light ? 0.1 : 0), lineWidth: 0.5))
     }
 }
 
@@ -98,6 +117,15 @@ enum Palette {
     /// scheme from the backing (see `GlassStyle.isLight`) flips the ink instead, so the
     /// whole range of the dial stays legible rather than only the dark half of it.
     static let ink = Color.adaptive(light: "#10141a", dark: "#ffffff")
+
+    /// Text that stands back: captions, units, footnotes, axis labels. As faint as it can be
+    /// and still be read over any wallpaper; the eleven shades it replaces went down to
+    /// a quarter of the ink. On a light ground the same share reads fainter, so it takes more.
+    static let quiet = Color(nsColor: quietInk)
+    static let quietInk = NSColor(name: nil) {
+        $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.56) : NSColor(hex: "#10141a").withAlphaComponent(0.68)
+    }
 
     /// The blades of a dial the app is driving. Pale blue on dark glass reads as "lit";
     /// on light glass the same blue disappears, so it deepens instead.
