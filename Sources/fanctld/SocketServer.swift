@@ -4,12 +4,13 @@ import FanKit
 /// Unix-socket server speaking newline-delimited JSON.
 ///
 /// Deliberately boring: one accept thread, one reader thread per client. A client that
-/// stalls or dies can only lose itself, never the control loop.
+/// stalls or dies costs the control loop two seconds at most, and loses only itself.
 final class SocketServer {
     private let path: String
     private var listenFD: Int32 = -1
     private let lock = NSLock()
     private var clients: [Int32] = []
+    private var stopping = false
     private let acceptQueue = DispatchQueue(label: "glassfan.accept")
     private let clientQueue = DispatchQueue(label: "glassfan.client", attributes: .concurrent)
 
@@ -56,12 +57,23 @@ final class SocketServer {
         while true {
             let fd = accept(listenFD, nil, nil)
             if fd < 0 {
-                if errno == EINTR { continue }
-                Log.warn("accept failed: \(String(cString: strerror(errno)))")
-                return
+                let error = errno
+                if error == EINTR { continue }
+                // Only `stop` ends this. The error does not say whether it was that: the
+                // same one comes from a client that hung up early. Anything else - no
+                // descriptors left, usually - passes, and leaving on it shut the app out
+                // until the daemon was restarted.
+                if lock.withLock({ stopping }) { return }
+                Log.warn("accept failed: \(String(cString: strerror(error)))")
+                sleep(1)
+                continue
             }
             var on: Int32 = 1
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            // The control loop does the sending, and must not wait for a client that
+            // has stopped reading.
+            var patience = timeval(tv_sec: 1, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
             lock.lock(); clients.append(fd); lock.unlock()
             onConnect?(fd)
             clientQueue.async { [weak self] in self?.readLoop(fd) }
@@ -115,7 +127,9 @@ final class SocketServer {
                 let sent = Darwin.send(fd, raw.baseAddress!.advanced(by: offset), raw.count - offset, 0)
                 if sent <= 0 {
                     if errno == EINTR { continue }
-                    drop(fd)
+                    // The reader wakes up to this and closes it. Closed here as well,
+                    // the second close could hit a descriptor already given out again.
+                    shutdown(fd, SHUT_RDWR)
                     return
                 }
                 offset += sent
@@ -125,10 +139,10 @@ final class SocketServer {
 
     func stop() {
         lock.lock()
+        stopping = true
         let targets = clients
-        clients.removeAll()
         lock.unlock()
-        for fd in targets { close(fd) }
+        for fd in targets { shutdown(fd, SHUT_RDWR) }
         if listenFD >= 0 { close(listenFD) }
         unlink(path)
     }
