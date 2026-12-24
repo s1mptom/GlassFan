@@ -63,6 +63,11 @@ struct SMCValueTests {
         #expect(SMCValue.encode(2330, type: "flt ", size: 2) == nil)
     }
 
+    @Test("a type no supported fan uses is refused rather than written wrong")
+    func encodeUnsupported() {
+        #expect(SMCValue.encode(5776, type: "fpe2", size: 2) == nil)
+    }
+
     @Test("temperature keys are told apart from other T keys")
     func temperatureDetection() {
         #expect(SensorCatalog.looksLikeTemperature(key: "TCMz", type: "flt ", value: 73.8))

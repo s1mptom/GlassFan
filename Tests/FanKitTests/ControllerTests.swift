@@ -86,6 +86,15 @@ struct ControllerTests {
         #expect(c.update(temperatures: ["TCMz": 50], emergencyTemp: 95) == 800)
     }
 
+    @Test("a curve whose numbers overflow asks for full speed, not for NaN")
+    func overflowingCurve() {
+        var s = makeSettings()
+        s.curves[0].curve = FanCurve(points: [CurvePoint(temperature: -1e308, rpm: -1e308),
+                                              CurvePoint(temperature: 1e308, rpm: 1e308)])
+        var c = FanController(settings: s, limits: limits)
+        #expect(c.update(temperatures: ["TCMz": 50], emergencyTemp: 95) == 5348)
+    }
+
     @Test("emergency temperature overrides the curve with full speed")
     func emergency() {
         var c = FanController(settings: makeSettings(), limits: limits)

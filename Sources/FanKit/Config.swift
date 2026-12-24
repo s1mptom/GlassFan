@@ -47,8 +47,12 @@ public struct FanLimits: Codable, Equatable, Sendable {
     /// restarts: below the declared minimum they are slow, not unstable. So a
     /// curve may go to zero, which is what lets a fan rest when the machine is
     /// cool, the way the system's own controller rests it.
+    ///
+    /// A curve of absurd numbers overflows to NaN, which min and max let through to the
+    /// SMC. It says nothing about the speed wanted, so the fan gets the safe one.
     public func clamp(_ rpm: Double) -> Double {
-        Swift.min(Swift.max(rpm, 0), maxRPM)
+        guard rpm.isFinite else { return maxRPM }
+        return Swift.min(Swift.max(rpm, 0), maxRPM)
     }
 }
 

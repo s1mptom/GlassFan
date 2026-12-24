@@ -66,11 +66,6 @@ public enum SMCValue {
             let v = UInt16(max(0, min(65535, value.rounded())))
             return [UInt8(v >> 8), UInt8(v & 0xff)]
 
-        case "fpe2":
-            guard size == 2 else { return nil }
-            let v = UInt16(max(0, min(16383, (value * 4).rounded())))
-            return [UInt8(v >> 8), UInt8(v & 0xff)]
-
         default:
             return nil
         }
