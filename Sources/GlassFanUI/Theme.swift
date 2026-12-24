@@ -73,7 +73,6 @@ enum Palette {
         index < series.count ? series[index] : .secondary
     }
 
-    static let warning = Color.adaptive(light: "#eda100", dark: "#c98500")
     static let critical = Color.adaptive(light: "#e34948", dark: "#e66767")
     static let calm = Color.adaptive(light: "#2a78d6", dark: "#3987e5")
 
@@ -81,6 +80,15 @@ enum Palette {
     /// it is lighter than the validated steps and would collide with the aqua series
     /// for red-blind viewers if it ever carried identity.
     static let heat = Color.adaptive(light: "#e0662f", dark: "#ff8a5c")
+
+    /// Where a temperature turns warm, and where critical.
+    static let warmFrom = 70.0, criticalFrom = 85.0
+
+    /// One scale wherever a temperature is coloured: the same reading was red in the
+    /// window and orange in the menu bar's panel.
+    static func warmth(_ temperature: Double, cool: Color) -> Color {
+        temperature < warmFrom ? cool : temperature < criticalFrom ? heat : critical
+    }
 
     /// Every mark the interface lays on the glass - text, hairlines, the translucent
     /// fills behind chips and rows - is this one colour at some opacity.
@@ -102,11 +110,6 @@ enum Palette {
 }
 
 extension View {
-    /// One glass card, used everywhere so the surfaces stay consistent.
-    func glassCard(cornerRadius: CGFloat = 20) -> some View {
-        modifier(GlassCard(cornerRadius: cornerRadius, padding: 16))
-    }
-
     /// A glass surface without the card padding, for tiles and chips.
     func glassSurface(cornerRadius: CGFloat, padding: CGFloat = 0) -> some View {
         modifier(GlassCard(cornerRadius: cornerRadius, padding: padding))

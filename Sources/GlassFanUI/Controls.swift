@@ -107,9 +107,6 @@ enum Runtime {
     /// would be photographed mid-fade - or, with a delay on it, not yet started at all.
     /// Entrance animations skip straight to their end there.
     static let isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
-    /// Prints, for each view that opts in, what made SwiftUI re-evaluate it.
-    /// Diagnostic only: run with GLASSFAN_TRACE=1 and count lines per second.
-    static let traces = ProcessInfo.processInfo.environment["GLASSFAN_TRACE"] == "1"
 }
 
 /// Content that fades and lifts into place, staggered by `delay`.
@@ -264,42 +261,4 @@ struct GlassSearchField: View {
                     .strokeBorder(Palette.ink.opacity(0.11), lineWidth: 0.5))
         )
     }
-}
-
-/// A checkbox in the app's own ink. The system one draws a blue platform square that
-/// sits on the glass like a sticker.
-struct GlassCheckboxStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(configuration.isOn ? Palette.calm : Palette.ink.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(configuration.isOn ? .clear : Palette.ink.opacity(0.18),
-                                          lineWidth: 0.5)
-                    )
-                    .overlay {
-                        if configuration.isOn {
-                            // White on the blue fill in either scheme, so this one is
-                            // deliberately not ink.
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 14, height: 14)
-
-                configuration.label
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-extension ToggleStyle where Self == GlassCheckboxStyle {
-    static var glassCheckbox: GlassCheckboxStyle { GlassCheckboxStyle() }
 }

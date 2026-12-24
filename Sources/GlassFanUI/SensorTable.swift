@@ -288,9 +288,9 @@ private final class SensorRowView: NSView, NSViewToolTipOwner {
         ink(0.08).setFill()
         NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
         let colour: NSColor = switch value {
-        case ..<70: line.tracked ? Self.calm : ink(0.35)
-        case ..<85: Self.heat
-        default:    Self.critical
+        case ..<Palette.warmFrom: line.tracked ? Self.calm : ink(0.35)
+        case ..<Palette.criticalFrom: Self.heat
+        default: Self.critical
         }
         colour.setFill()
         var full = bar

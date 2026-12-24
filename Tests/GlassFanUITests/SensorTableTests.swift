@@ -34,4 +34,9 @@ struct SensorTableTests {
         #expect(ChartSlots.toggling("TCMz", in: six, present: present) == Array(six.dropFirst()))
     }
 
+    @Test("a temperature is warm from 70 degrees and critical from 85")
+    func warmth() {
+        #expect([69.9, 70, 84.9, 85, 97].map { Palette.warmth($0, cool: Palette.calm) }
+            == [Palette.calm, Palette.heat, Palette.heat, Palette.critical, Palette.critical])
+    }
 }

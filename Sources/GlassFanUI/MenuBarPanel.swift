@@ -142,7 +142,7 @@ struct MenuBarPanel: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Palette.ink.opacity(0.08))
                         Capsule()
-                            .fill(value > 70 ? Palette.heat : Palette.calm)
+                            .fill(Palette.warmth(value, cool: Palette.calm))
                             .scaleEffect(x: max(min(max((value - 20) / 80, 0), 1), 0.01),
                                          y: 1, anchor: .leading)
                     }

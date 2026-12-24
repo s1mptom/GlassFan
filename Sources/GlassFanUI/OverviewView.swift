@@ -234,11 +234,7 @@ struct OverviewView: View {
     /// Warm only where it means something; everything cool stays neutral so the hot
     /// number is the one that catches the eye.
     private func heatColor(_ temperature: Double) -> Color {
-        switch temperature {
-        case ..<70: return Palette.ink.opacity(0.92)
-        case ..<85: return Palette.heat
-        default:    return Palette.critical
-        }
+        Palette.warmth(temperature, cool: Palette.ink.opacity(0.92))
     }
 
     // MARK: Chart

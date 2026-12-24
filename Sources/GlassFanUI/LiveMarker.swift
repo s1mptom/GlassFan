@@ -35,8 +35,6 @@ final class LiveMarkerView: NSView {
 
     /// What is drawn, so that nothing is rasterised twice for the same reading.
     private var drawnReading: String?
-    private var drawnAppearance: NSAppearance.Name?
-    private var drawnScale: CGFloat = 0
 
     /// Where they were last asked to be, in SwiftUI's coordinates, so a resize can put
     /// them back without waiting for the next reading.
@@ -111,8 +109,6 @@ final class LiveMarkerView: NSView {
                 labelLayer.bounds = CGRect(origin: .zero, size: size)
             }
         }
-        drawnAppearance = appearance.name
-        drawnScale = scale
     }
 
     /// The reading on its capsule, drawn once per reading: an 11pt line with monospaced
