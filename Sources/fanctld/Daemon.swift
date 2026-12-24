@@ -55,6 +55,9 @@ final class Daemon {
     /// The same moment on a clock that stops while the Mac sleeps - how the
     /// watchdog tells a sleep from a hang.
     private var lastTickAwake = Daemon.awakeSeconds()
+    /// What the control loop is busy with, so that a stall can say where it happened.
+    private var stage = Daemon.betweenTicks
+    private static let betweenTicks = "between ticks"
     private var historySaver: DispatchSourceTimer?
     /// Last write failure per fan, so a persistent refusal is logged once per change
     /// rather than on every tick.
@@ -162,8 +165,10 @@ final class Daemon {
     /// second.
     private func learnEngines(temperatures: [String: Double], interval: TimeInterval) {
         guard let power else { return }
-        affinity.observe(power: power.sinceLastReading(), temperatures: temperatures,
-                         interval: interval)
+        enter("reading the power report")
+        let spent = power.sinceLastReading()
+        enter("working out the engines")
+        affinity.observe(power: spent, temperatures: temperatures, interval: interval)
         guard Date().timeIntervalSince(lastAffinityCheck) >= 300 else { return }
         lastAffinityCheck = Date()
 
@@ -175,6 +180,7 @@ final class Daemon {
                             key, verdict.engine.rawValue, verdict.share * 100, verdict.fit))
         }
         guard learned else { return }
+        enter("saving")
         Self.saveEngines(sensorEngines)
         SensorCatalog.configure(temperatures.map { SensorReading(key: $0.key, value: $0.value) },
                                 engines: sensorEngines)
@@ -289,6 +295,8 @@ final class Daemon {
         lastTickAwake = Self.awakeSeconds()
         stateLock.unlock()
 
+        enter("reading sensors")
+        defer { enter(Self.betweenTicks) }
         var temperatures: [String: Double] = [:]
         temperatures.reserveCapacity(temperatureKeys.count)
         for key in temperatureKeys {
@@ -302,6 +310,7 @@ final class Daemon {
             learnEngines(temperatures: temperatures, interval: sinceLastTick)
         }
 
+        enter("writing fans")
         var readings: [FanReading] = []
         for fan in hardware.fans {
             guard var controller = controllers[fan.index] else { continue }
@@ -384,11 +393,15 @@ final class Daemon {
         // after that: what is learned here is a handful of numbers that change rarely,
         // and a control loop is no place to be writing files.
         if floorsChanged || Date().timeIntervalSince(lastFloorSave) > 300 {
-            if floorsChanged { Self.saveFloors(floors) }
+            if floorsChanged {
+                enter("saving")
+                Self.saveFloors(floors)
+            }
             floorsChanged = false
             lastFloorSave = Date()
         }
 
+        enter("reading sensors")
         let targets = zoneTargetKeys.compactMap { zone, key in
             smc.read(key).map { SMCZoneTarget(zone: zone, target: $0.value) }
         }
@@ -413,7 +426,12 @@ final class Daemon {
             fanRPM: readings.map(\.actualRPM)
         ))
 
+        enter("sending to clients")
         server.broadcast(.snapshot(snapshot))
+    }
+
+    private func enter(_ stage: String) {
+        stateLock.withLock { self.stage = stage }
     }
 
     // MARK: Clients
@@ -421,6 +439,8 @@ final class Daemon {
     private func greet(_ fd: Int32) {
         loopQueue.async { [weak self] in
             guard let self else { return }
+            self.enter("sending to clients")
+            defer { self.enter(Self.betweenTicks) }
             self.server.send(.history(self.history.all()), to: fd)
             if let snapshot = self.lastSnapshot {
                 self.server.send(.snapshot(snapshot), to: fd)
@@ -431,6 +451,8 @@ final class Daemon {
     private func handle(_ command: ClientCommand) {
         loopQueue.async { [weak self] in
             guard let self else { return }
+            self.enter("carrying out a command")
+            defer { self.enter(Self.betweenTicks) }
             switch command {
             case .hello:
                 // Someone has the app open again, so the settings apply again.
@@ -482,6 +504,7 @@ final class Daemon {
             self.stateLock.lock()
             let wallAge = Date().timeIntervalSince(self.lastTick)
             let awakeAge = Self.awakeSeconds() - self.lastTickAwake
+            let stage = self.stage
             self.stateLock.unlock()
             let limit = max(10, self.config.pollInterval * 10)
             switch LoopHealth.classify(wallAge: wallAge, awakeAge: awakeAge, limit: limit) {
@@ -498,7 +521,7 @@ final class Daemon {
                 self.lastTickAwake = Self.awakeSeconds()
                 self.stateLock.unlock()
             case .stalled(let seconds):
-                Log.error("control loop stalled for \(Int(seconds))s - releasing fans to the system")
+                Log.error("control loop stalled for \(Int(seconds))s (\(stage)) - releasing fans to the system")
                 self.hardware.releaseAll()
             }
         }
@@ -556,7 +579,11 @@ final class Daemon {
     private func startHistorySaver() {
         let saver = DispatchSource.makeTimerSource(queue: loopQueue)
         saver.schedule(deadline: .now() + 300, repeating: 300)
-        saver.setEventHandler { [weak self] in self?.saveHistory() }
+        saver.setEventHandler { [weak self] in
+            self?.enter("saving")
+            self?.saveHistory()
+            self?.enter(Self.betweenTicks)
+        }
         saver.resume()
         historySaver = saver
     }
