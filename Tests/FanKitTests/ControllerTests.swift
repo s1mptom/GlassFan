@@ -175,6 +175,13 @@ struct ControllerTests {
         // Eight seconds at 68 are not enough to start it, and nothing after them is.
         #expect(run(68, seconds: 8).allSatisfy { $0 == 0 })
         #expect(run(50, seconds: 30).allSatisfy { $0 == 0 })
+        // Nor does a burst that cools through every small demand on its way.
+        #expect([75, 75, 75, 70, 66, 63, 61, 59, 57, 55].flatMap { run($0, seconds: 1) }
+            .allSatisfy { $0 == 0 })
+        // Nor one warm reading out of a slow series.
+        #expect([75, 50].allSatisfy {
+            c.update(temperatures: ["TCMz": $0], emergencyTemp: 95, interval: 10) == 0
+        })
         // Heat that stays starts it, and a single reading under the curve's foot passes.
         #expect(run(68, seconds: 20).last! > 0)
         #expect((run(59.9, seconds: 1) + run(68, seconds: 10)).allSatisfy { $0 > 0 })

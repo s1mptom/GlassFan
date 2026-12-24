@@ -157,8 +157,12 @@ public struct FanController {
         if demand == 0, next < (lastTarget == 0 ? limits.minRPM : limits.minRPM / 4) { next = 0 }
         eased = next
         // The same the other way: any target at all starts a stopped fan at its floor, so
-        // it waits until the eased demand has come most of the way. A spike never does.
-        if lastTarget == 0, next < 0.9 * min(demand, limits.minRPM) { return 0 }
+        // it waits until the eased demand has come most of the way. A spike never does,
+        // not even one that a slow sampling interval counts as ten seconds of heat; and
+        // heat on its way out asks for so little that what is left of it would pass for
+        // most of the way.
+        if lastTarget == 0,
+           previous == 0 || previous > demand || next < 0.9 * min(demand, limits.minRPM) { return 0 }
         return next
     }
 }
