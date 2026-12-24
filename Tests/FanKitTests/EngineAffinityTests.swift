@@ -130,13 +130,24 @@ struct EngineAffinityTests {
         #expect(Engine.forPowerChannel("AMCC") == .memory)
         #expect(Engine.forPowerChannel("DISP") == .display)
         #expect(Engine.forPowerChannel("ANE") == .neural)
+        // The same channels as an M1 Max spells them.
+        for name in ["EACC_CPU0", "PACC0_CPU3", "PACC1_CPU0", "EACC_CPM", "PACC1_CPM"] {
+            #expect(Engine.forPowerChannel(name) == .cpu, "\(name)")
+        }
+        #expect(Engine.forPowerChannel("GPU0") == .gpu)
+        for name in ["DRAM0", "AMCC0", "DCS0"] { #expect(Engine.forPowerChannel(name) == .memory, "\(name)") }
+        #expect(Engine.forPowerChannel("ANE0") == .neural)
         // The same cores, counted a second time.
+        #expect(Engine.forPowerChannel("PACC0_CPU") == nil)
+        #expect(Engine.forPowerChannel("PCPU1DTL0a") == nil)
         #expect(Engine.forPowerChannel("PCPU3_SRAM") == nil)
         #expect(Engine.forPowerChannel("ECPUDTL03") == nil)
         // Totals, which would count everything they sum twice.
         #expect(Engine.forPowerChannel("CPU Energy") == nil)
         #expect(Engine.forPowerChannel("GPU Energy") == nil)
         #expect(Engine.forPowerChannel("PCIe Port 0 Energy") == nil)
+        #expect(Engine.forPowerChannel("GPU SRAM0") == nil)
+        #expect(Engine.forPowerChannel("ISP0") == nil)
     }
 
     @Test("what the machine says beats what the key's prefix suggests")
@@ -150,8 +161,8 @@ struct EngineAffinityTests {
 
         let told = SensorCatalog.discovered(run, engines: ["TSG1": .gpu, "TSG2": .gpu])
         #expect(told.numbered.first { $0.key == "TSG2" }?.group == .gpu)
-        #expect(told.numbered.first { $0.key == "TSG2" }?.en == "GPU sensor 1")
-        #expect(told.numbered.first { $0.key == "TSG1" }?.en == "GPU sensor 1 · probe 1")
+        #expect(told.numbered.first { $0.key == "TSG2" }?.en == "GPU · TSG2")
+        #expect(told.numbered.first { $0.key == "TSG1" }?.en == "GPU · TSG2 · probe 1")
 
         // A run whose keys disagree was cut in the wrong place; neither answer is used.
         let split = SensorCatalog.discovered(run, engines: ["TSG1": .gpu, "TSG2": .cpu])
@@ -163,7 +174,21 @@ struct EngineAffinityTests {
         let layout = [SensorReading(key: "TSCP", value: 42.2)]
         let told = SensorCatalog.discovered(layout, engines: ["TSCP": .cpu])
         #expect(told.numbered.first { $0.key == "TSCP" }?.group == .cpu)
-        #expect(told.numbered.first { $0.key == "TSCP" }?.en == "CPU sensor 1")
+        #expect(told.numbered.first { $0.key == "TSCP" }?.en == "CPU · TSCP")
         #expect(SensorCatalog.discovered(layout).numbered.isEmpty)
+    }
+
+    @Test("a name once learned stays when more sensors are learned")
+    func learnedNamesHoldStill() {
+        let layout = ["TSCP", "TSG1", "TSG2", "TXa1", "TXa2", "TXc4"].map { SensorReading(key: $0, value: 40) }
+        var engines: [String: Engine] = ["TXa1": .gpu, "TXa2": .gpu, "TXc4": .gpu]
+        func names() -> [String: String] {
+            let parts = SensorCatalog.discovered(layout, engines: engines)
+            return Dictionary(uniqueKeysWithValues: parts.numbered.map { ($0.key, $0.en) })
+        }
+        let before = names()
+        for key in ["TSCP", "TSG1", "TSG2"] { engines[key] = .gpu }
+        let after = names()
+        #expect(["TXa1", "TXa2", "TXc4"].allSatisfy { before[$0] != nil && before[$0] == after[$0] })
     }
 }

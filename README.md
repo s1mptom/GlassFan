@@ -172,7 +172,8 @@ each engine is spending second by second (IOReport's "Energy Model"). A sensor t
 heats when the GPU spends and not when the CPU does is on the GPU, whatever its key
 looks like. The daemon watches twenty minutes of ordinary use, regresses every sensor
 on every engine at once — not one engine at a time, which lands every GPU sensor on
-whichever engine is busiest — and names only what it becomes sure of. The answer is
+whichever engine is busiest — and names only what it becomes sure of, each by its key
+(`GPU · TXc4`), so that one more sensor learned renames none of the others. The answer is
 kept in `engines.json` beside the config, tied to the machine, so it is learned once.
 `fanctld --learn` shows the same working, out loud.
 

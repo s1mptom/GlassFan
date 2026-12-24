@@ -43,11 +43,14 @@ public enum Engine: String, Codable, Sendable, CaseIterable {
     ///
     /// `_SRAM` and `DTL` channels are the same cores counted again, and the "… Energy"
     /// channels are totals that would count every engine they sum a second time.
+    ///
+    /// Where an M3 Pro has PCPU3, PCPM and GPU, an M1 Max has PACC0_CPU3, PACC0_CPM and
+    /// GPU0. Its PACC0_CPU is one more total: that cluster's cores and its CPM, added up.
     public static func forPowerChannel(_ name: String) -> Engine? {
-        if name.hasSuffix("_SRAM") || name.contains("DTL") || name.hasSuffix("Energy") { return nil }
-        if name.hasPrefix("PCPU") || name.hasPrefix("ECPU") { return .cpu }
-        if name.hasPrefix("PCPM") || name.hasPrefix("ECPM") { return .cpu }
-        switch name {
+        if name.hasSuffix("_SRAM") || name.contains("DTL") || name.hasSuffix("Energy")
+            || name.hasSuffix("_CPU") { return nil }
+        if ["PCPU", "ECPU", "PCPM", "ECPM", "PACC", "EACC"].contains(where: name.hasPrefix) { return .cpu }
+        switch name.trimmingCharacters(in: .decimalDigits) {
         case "GPU":                 return .gpu
         // AMCC is the memory controller and DCS the DRAM's own interface; both move
         // with DRAM and against nothing else, so they are one engine, not three.

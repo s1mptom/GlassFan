@@ -160,13 +160,15 @@ public enum SensorCatalog {
     /// Readings, not just keys: telling where one part's run of keys ends and the
     /// next begins takes a look at the numbers. Recomputed only when the set of keys
     /// changes, never on a new reading - so the list is settled once and then holds
-    /// still, and calling this every second costs a set comparison.
+    /// still, and calling this every second costs a set comparison. A learned engine
+    /// renames its own sensor and leaves the runs as they were first cut.
     public static func configure(_ readings: [SensorReading], engines: [String: Engine] = [:]) {
         let sorted = readings.sorted { $0.key < $1.key }
         let keys = sorted.map(\.key)
         tablesLock.lock()
-        guard keys != layout.map(\.key) || engines != engineByKey else { tablesLock.unlock(); return }
-        layout = sorted
+        let sameKeys = keys == layout.map(\.key)
+        guard !sameKeys || engines != engineByKey else { tablesLock.unlock(); return }
+        if !sameKeys { layout = sorted }
         engineByKey = engines
         tables.removeAll()
         tablesLock.unlock()
@@ -345,9 +347,9 @@ public enum SensorCatalog {
                            engines: [String: Engine] = [:],
                            cores: Int = ChipFamily.physicalCores) -> (named: [Entry], numbered: [Entry]) {
         var named: [Entry] = [], numbered: [Entry] = []
-        // Numbered per engine and per prefix, so a part's number stays put as long as
-        // the machine reports the same keys.
-        var engineCounts: [Engine: Int] = [:]
+        // A run is numbered within its prefix, so its number stays put as long as the
+        // machine reports the same keys. What an engine names is told apart by its key
+        // instead: more of those are learned by the day, and a number would move.
         let byPrefix = Dictionary(grouping: layout.filter { $0.key.count == 4 && $0.key.hasPrefix("T") }) {
             String($0.key.prefix(2))
         }
@@ -373,11 +375,9 @@ public enum SensorCatalog {
                 } else if let engine = agreedEngine(run, engines) {
                     // The prefix says nothing, but the machine does: this run heats
                     // when one engine spends and not when the others do.
-                    let number = (engineCounts[engine] ?? 0) + 1
-                    engineCounts[engine] = number
                     group = engine.group
-                    ru = "\(engine.name), датчик \(number)"
-                    en = "\(engine.name) sensor \(number)"
+                    ru = "\(engine.name) · \(run[run.count - 1].key)"
+                    en = ru
                 } else {
                     group = groupByPrefix(run[0].key)
                     ru = "Группа \(prefix) \(index + 1)"
@@ -399,10 +399,8 @@ public enum SensorCatalog {
         let placed = Set((named + numbered).map(\.key))
         for reading in layout.sorted(by: { rank($0.key) < rank($1.key) }) {
             guard !placed.contains(reading.key), let engine = engines[reading.key] else { continue }
-            let number = (engineCounts[engine] ?? 0) + 1
-            engineCounts[engine] = number
-            numbered.append(Entry(reading.key, engine.group,
-                                  "\(engine.name), датчик \(number)", "\(engine.name) sensor \(number)"))
+            let name = "\(engine.name) · \(reading.key)"
+            numbered.append(Entry(reading.key, engine.group, name, name))
         }
         return (named, numbered)
     }
