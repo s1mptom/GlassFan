@@ -104,6 +104,11 @@ struct GlassSegmented<Value: Hashable>: View {
         .contentShape(Rectangle())
         .gesture(press)
         .accessibilityElement(children: .contain)
+        // From the keyboard as a button is, and only then: plain focus would come with a click
+        // too, and draw a ring round the tabs.
+        .contentShape(.focusEffect, Capsule())
+        .focusable(interactions: .activate)
+        .onMoveCommand(perform: move)
     }
 
     // MARK: Parts
@@ -149,6 +154,17 @@ struct GlassSegmented<Value: Hashable>: View {
     }
 
     // MARK: Interaction
+
+    /// The arrow keys take the neighbour. With nothing selected they come in from the end.
+    private func move(_ direction: MoveCommandDirection) {
+        let next: Int
+        switch direction {
+        case .left: next = (selectedIndex ?? items.count) - 1
+        case .right: next = (selectedIndex ?? -1) + 1
+        default: return
+        }
+        if items.indices.contains(next) { selection = items[next].value }
+    }
 
     /// A press lifts the drop. A click glides it to the clicked segment in one
     /// unbroken move; a drag has it follow the pointer. The choice is made when the

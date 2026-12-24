@@ -205,6 +205,7 @@ struct VisualEffectBackground: NSViewRepresentable {
 /// user's two dials.
 struct GlassBackground: View {
     private var window: WindowState { .shared }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
@@ -214,7 +215,9 @@ struct GlassBackground: View {
             if !WindowBlur.isAvailable {
                 VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
             }
-            Rectangle().fill(GlassStyle.frostVeil(window.frost))
+            // With Reduce Transparency on it is the ink's opposite, solid, whatever the Frost
+            // dial says. The tone still goes over it.
+            Rectangle().fill(reduceTransparency ? Palette.surface : GlassStyle.frostVeil(window.frost))
             Rectangle().fill(GlassStyle.toneVeil(window.tint))
         }
         .ignoresSafeArea()
