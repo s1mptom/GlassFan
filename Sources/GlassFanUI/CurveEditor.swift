@@ -462,6 +462,13 @@ struct CurveEditor: View {
     }
 }
 
+private extension CurvePoint {
+    /// The temperature in digits, its half degree only when there is one.
+    var degrees: String {
+        String(format: temperature.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", locale: .current, temperature)
+    }
+}
+
 /// The drop of glass a dragged point turns into: the segmented control's, round, and a
 /// stronger magnifier - what is under it is a line and not a word.
 private struct PointLens: ViewModifier, Animatable {
@@ -500,8 +507,7 @@ private struct CurveReadout: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            value(point.temperature.truncatingRemainder(dividingBy: 1) == 0
-                  ? Format.temperature(point.temperature) : String(format: "%.1f°", point.temperature), caption: L10n.t("температура", "temperature"))
+            value(point.degrees + "°", caption: L10n.t("температура", "temperature"))
             Rectangle()
                 .fill(Palette.ink.opacity(0.14))
                 .frame(width: 0.5, height: 24)

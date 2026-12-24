@@ -135,7 +135,7 @@ enum Format {
 
     static func temperatureFine(_ value: Double?) -> String {
         guard let value else { return "—" }
-        return String(format: "%.1f °C", value)
+        return String(format: "%.1f °C", locale: .current, value)
     }
 
     /// Zero is a real reading on Apple Silicon - the fans stop completely when cool -

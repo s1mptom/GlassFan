@@ -150,7 +150,7 @@ struct FansView: View {
                     .foregroundStyle(item.forced ? Palette.ink : Palette.ink.opacity(0.86))
                 Text(modeCaption(item))
                     .font(.system(size: 12))
-                    .foregroundStyle(item.failureCaption != nil ? Palette.critical
+                    .foregroundStyle(item.alerting ? Palette.critical
                                      : item.forced ? Palette.calm : Palette.ink.opacity(0.5))
             }
             Spacer(minLength: 0)
@@ -180,6 +180,7 @@ struct FansView: View {
 
     private func modeCaption(_ item: FanReading) -> String {
         if let failure = item.failureCaption { return failure }
+        if item.emergency { return L10n.t("аварийный режим", "emergency") }
         switch item.mode {
         case .auto:  return L10n.t("система", "system")
         case .fixed: return L10n.t("фиксировано", "fixed")
