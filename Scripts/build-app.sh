@@ -74,6 +74,9 @@ BUNDLEPLIST
 [[ -s "$UIBUNDLE/Contents/Resources/default.metallib" ]] || { echo "the shader library was not built"; exit 1; }
 chmod 755 "$APP/Contents/Resources/fanctld" "$APP/Contents/Resources/"*.sh
 
+# The languages are declared because there are no .lproj folders to tell macOS: without
+# them the menus, error messages and VoiceOver words it supplies are English in a
+# Russian app.
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -91,6 +94,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
 </dict>
 </plist>
 PLIST
