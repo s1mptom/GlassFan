@@ -234,13 +234,16 @@ private struct OnPageMargin: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .padding(.trailing, pad)
+            // Measured outside the pad, so the distance is the toolbar's own inset. Inside, it
+            // had the pad in it as well: a reading taken with the last pad and reckoned with
+            // the next came out wrong, and stayed, since moving the probe does not measure
+            // again. A new pad resizes this one, which does.
             .background(EdgeDistance { distance in
-                // The distance is the toolbar's inset plus this pad, so one step lands
-                // it; the tolerance keeps rounding from nudging it back and forth.
-                let wanted = max(0, pad + Metrics.page - distance)
+                let wanted = max(0, Metrics.page - distance)
+                // The tolerance keeps rounding from nudging it back and forth.
                 if abs(wanted - pad) > 0.5 { pad = wanted }
             })
-            .padding(.trailing, pad)
     }
 }
 
