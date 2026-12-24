@@ -41,7 +41,8 @@ struct GlassSegmented<Value: Hashable>: View {
 
     private let space = "GlassSegmented"
 
-    private var selectedIndex: Int { items.firstIndex { $0.value == selection } ?? 0 }
+    /// Nil when none of the items is the selection, and then none is lit.
+    private var selectedIndex: Int? { items.firstIndex { $0.value == selection } }
     private var measured: Bool { frames.count == items.count }
 
     var body: some View {
@@ -94,7 +95,7 @@ struct GlassSegmented<Value: Hashable>: View {
             }
         }
         .background(alignment: .topLeading) {
-            LensBackground(lens: lens, band: band, resting: frames[selectedIndex], selectedIndex: selectedIndex)
+            LensBackground(lens: lens, band: band, resting: selectedIndex.flatMap { frames[$0] }, selectedIndex: selectedIndex)
         }
         .overlay(alignment: .topLeading) {
             LensOverlay(lens: lens, band: band, rowSize: rowSize)
@@ -140,7 +141,7 @@ struct GlassSegmented<Value: Hashable>: View {
     }
 
     /// The segments' vertical extent, which the lens and platter share.
-    private var band: CGRect { frames[selectedIndex] ?? .zero }
+    private var band: CGRect { frames[selectedIndex ?? 0] ?? .zero }
 
     private var rowSize: CGSize {
         CGSize(width: frames.values.map(\.maxX).max() ?? 0,
@@ -167,13 +168,14 @@ struct GlassSegmented<Value: Hashable>: View {
                     lens.token += 1
                     lens.onArrival = nil
                     lens.onSettled = nil
-                    if !lens.engaged, let frame = frames[selectedIndex] {
+                    let pressed = nearest(to: value.location.x)
+                    // With nothing selected it lifts where it is pressed.
+                    if !lens.engaged, let frame = frames[selectedIndex ?? pressed] {
                         lens.engage(at: frame)
                     }
                     lens.stretches = !reduceMotion
                     lens.lift.tune(response: reduceMotion ? 0.2 : 0.3, dampingFraction: reduceMotion ? 1 : 0.7)
                     lens.lift.target = 1
-                    let pressed = nearest(to: value.location.x)
                     lens.target = pressed
                     glide(to: pressed)
                 }
@@ -275,7 +277,7 @@ struct GlassSegmented<Value: Hashable>: View {
 
     private func nearest(to x: CGFloat) -> Int {
         let centres = self.centres
-        return centres.indices.min { abs(centres[$0] - x) < abs(centres[$1] - x) } ?? selectedIndex
+        return centres.indices.min { abs(centres[$0] - x) < abs(centres[$1] - x) } ?? 0
     }
 }
 
@@ -381,7 +383,7 @@ private struct LensBackground: View {
     let lens: LensState
     let band: CGRect
     let resting: CGRect?
-    let selectedIndex: Int
+    let selectedIndex: Int?
 
     var body: some View {
         if lens.engaged {

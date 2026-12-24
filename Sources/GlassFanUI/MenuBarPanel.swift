@@ -59,6 +59,12 @@ struct MenuBarPanel: View {
     private var header: some View {
         HStack {
             Text("GlassFan").font(.system(size: 14, weight: .semibold))
+            // In a tile the word would not fit beside the fan's name.
+            if client.snapshot?.fans.contains(where: \.emergency) == true, client.isConnected {
+                Text(L10n.t("аварийный режим", "emergency"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.critical)
+            }
             Spacer()
             ConnectionStatus(fontSize: 11, opacity: 0.45)
         }
@@ -93,11 +99,19 @@ struct MenuBarPanel: View {
         }
     }
 
-    /// Switches every fan at once - the panel is for a quick decision, not per-fan work.
+    /// The mode the fans share, or nil when they differ.
+    static func sharedMode(_ config: AppConfig?) -> FanMode? {
+        let modes = Set(config?.fans.map(\.mode) ?? [])
+        return modes.count == 1 ? modes.first : nil
+    }
+
+    /// Switches every fan at once - the panel is for a quick decision, not per-fan work. While
+    /// they differ nothing is selected, and a press on any mode gives it to them all.
     private var modeSwitch: some View {
-        let current = Binding<FanMode>(
-            get: { client.config?.fans.first?.mode ?? .auto },
+        let current = Binding<FanMode?>(
+            get: { Self.sharedMode(client.config) },
             set: { newMode in
+                guard let newMode else { return }
                 client.edit { config in
                     for index in config.fans.indices { config.fans[index].mode = newMode }
                 }
@@ -105,9 +119,9 @@ struct MenuBarPanel: View {
         )
         return GlassSegmented(
             items: [
-                .init(value: FanMode.auto, title: L10n.t("Авто", "Auto")),
-                .init(value: FanMode.fixed, title: L10n.t("Фикс", "Fixed")),
-                .init(value: FanMode.curve, title: L10n.t("Кривая", "Curve")),
+                .init(value: .auto, title: L10n.t("Авто", "Auto")),
+                .init(value: .fixed, title: L10n.t("Фикс", "Fixed")),
+                .init(value: .curve, title: L10n.t("Кривая", "Curve")),
             ],
             selection: current,
             segmentWidth: nil,

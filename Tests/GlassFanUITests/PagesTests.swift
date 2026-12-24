@@ -146,6 +146,16 @@ struct PagesTests {
         #expect(MenuBarItem.label(for: live) == label)
     }
 
+    @Test("The panel's mode is the one the fans share, and none when they differ")
+    func panelMode() {
+        var config = AppConfig.default(fanCount: 2)
+        #expect(MenuBarPanel.sharedMode(config) == .auto)
+        config.fans[1].mode = .curve
+        #expect(MenuBarPanel.sharedMode(config) == nil)
+        config.fans[0].mode = .curve
+        #expect(MenuBarPanel.sharedMode(config) == .curve)
+    }
+
     @Test("The window's settings reach the defaults once, when they have rested")
     func savesAtRest() throws {
         let name = "glassfan.tests.window"
