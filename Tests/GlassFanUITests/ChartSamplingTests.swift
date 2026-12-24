@@ -129,6 +129,24 @@ struct ChartBreakTests {
         #expect(ChartSampling.breakGap(window: 300, limit: 180, pollInterval: 1) == 5)
         #expect(ChartSampling.breakGap(window: 300, limit: 180, pollInterval: 5) == 15)
     }
+
+    @Test("the readout has nothing to say where the readings had stopped")
+    func nothingIsNearInABreak() {
+        let points = [0.0, 5, 10, 190, 195].map {
+            SeriesPoint(date: Date(timeIntervalSince1970: $0), value: $0, series: "A")
+        }
+        func value(at t: Double) -> Double? {
+            ChartSampling.nearest(points, to: Date(timeIntervalSince1970: t), gap: 15)?.value
+        }
+        #expect(value(at: 6) == 5)
+        #expect(value(at: 17) == 10)
+        #expect(value(at: 18) == nil)
+        #expect(value(at: 100) == nil)
+        #expect(value(at: 183) == 190)
+        // A line whose readings come a whole gap apart is unbroken, and has a readout
+        // all along it.
+        #expect(ChartSampling.nearest([points[0]], to: Date(timeIntervalSince1970: 7.5), gap: 15) != nil)
+    }
 }
 
 /// Ticking a sensor puts it on the chart, or says why it cannot. What it must never do

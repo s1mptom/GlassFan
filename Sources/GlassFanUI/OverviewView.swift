@@ -259,7 +259,7 @@ struct OverviewView: View {
                 DataHint()
             } else {
                 TimeChart(points: points, order: trackedKeys, labels: names, unit: "°C",
-                          yDomain: ChartSampling.domain(for: points.map(\.value)), areaUnderFirst: true) {
+                          yDomain: ChartSampling.domain(for: points.map(\.value)), areaUnderFirst: true, gap: gap) {
                     String(format: "%.0f°", $0)
                 }
                 ChartLegend(names: names,

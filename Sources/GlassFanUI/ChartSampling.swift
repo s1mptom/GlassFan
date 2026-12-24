@@ -104,6 +104,15 @@ enum ChartSampling {
         max(window / Double(max(limit, 1)), pollInterval) * 3
     }
 
+    /// The reading nearest to a moment, or `nil` if the readings had stopped there.
+    ///
+    /// Half the gap, because joined readings are at most a gap apart: anywhere on a
+    /// line one of them is that near, and across a break none is.
+    static func nearest(_ points: [SeriesPoint], to date: Date, gap: TimeInterval) -> SeriesPoint? {
+        func distance(_ point: SeriesPoint) -> TimeInterval { abs(point.date.timeIntervalSince(date)) }
+        return points.min { distance($0) < distance($1) }.flatMap { distance($0) <= gap / 2 ? $0 : nil }
+    }
+
     /// A range that holds the data with a little air, snapped outward to whole
     /// `step`s so that a reading drifting by a tenth of a degree does not redraw
     /// the axis. Never anchored at zero: room temperature is not a meaningful

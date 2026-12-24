@@ -45,12 +45,11 @@ struct TimeChart: View {
     /// Fills under the first series, to give the chart some weight without adding ink
     /// to every line.
     var areaUnderFirst: Bool = false
+    /// Readings further apart than this are not joined - the Mac was asleep - and the
+    /// readout has nothing to say in between.
+    var gap: TimeInterval = .infinity
     var valueFormat: (Double) -> String
 
-    @State private var hoverDate: Date?
-    /// Which side of the plot the readout sits on. It moves out of the pointer's
-    /// way: as the pointer nears it, it crosses to the other side.
-    @State private var readoutOnLeft = false
     @State private var traced: CGFloat = Runtime.isPreview ? 1 : 0
 
     private var firstSeries: String? { order.first }
@@ -111,12 +110,6 @@ struct TimeChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .interpolationMethod(.monotone)
             }
-
-            if let hoverDate {
-                RuleMark(x: .value(L10n.t("Время", "Time"), hoverDate))
-                    .foregroundStyle(Palette.ink.opacity(0.3))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            }
         }
         // Never animate a data change. With stable point identities Swift Charts
         // interpolates every mark from where it was to where it is now, on its
@@ -162,12 +155,12 @@ struct TimeChart: View {
         // Only while the line is drawing itself in. Left in place afterwards this
         // is a full-size mask over the whole plot - an offscreen pass the chart
         // pays for on every redraw, for a wipe that finished seconds ago.
-        // No GeometryReader here, or in the overlay below. A reader inside a
-        // chart's mask reports a size, the chart lays out again, the reader
-        // reports again - a layout loop that never touches a `body`, so it is
-        // invisible to SwiftUI's own change tracing, runs at the display's
-        // refresh rate, and carries on with the window closed. It was most of
-        // what the overview cost. A scale needs no measurement.
+        // No GeometryReader here. A reader inside a chart's mask reports a size,
+        // the chart lays out again, the reader reports again - a layout loop that
+        // never touches a `body`, so it is invisible to SwiftUI's own change
+        // tracing, runs at the display's refresh rate, and carries on with the
+        // window closed. It was most of what the overview cost. A scale needs no
+        // measurement.
         .mask(alignment: .leading) {
             Rectangle().scaleEffect(x: max(traced, 0.001), y: 1, anchor: .leading)
         }
@@ -177,32 +170,68 @@ struct TimeChart: View {
             withAnimation(.easeInOut(duration: 1.5).delay(0.15)) { traced = 1 }
         }
         .chartOverlay { proxy in
-            // The overlay covers the whole chart, axis labels included, not just
-            // the plot - so the pointer's x has to be taken relative to the plot
-            // frame, or the crosshair lands a label's width to the right of the
-            // pointer. (It did.)
-            GeometryReader { geometry in
-                Rectangle()
-                    .fill(.clear)
-                    .contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        switch phase {
-                        case .active(let location):
-                            guard let plotFrame = proxy.plotFrame else { return }
-                            let plot = geometry[plotFrame]
-                            let x = location.x - plot.minX
-                            hoverDate = proxy.value(atX: x, as: Date.self)
-                            // Hysteresis: cross to the left once the pointer is
-                            // well into the right third, and back once it is well
-                            // into the left third. A single threshold would have
-                            // the readout flapping whenever the pointer sat on it.
-                            let share = x / max(plot.width, 1)
-                            if share > 0.64 { readoutOnLeft = true }
-                            else if share < 0.36 { readoutOnLeft = false }
-                        case .ended:
-                            hoverDate = nil
-                        }
+            ChartCrosshair(proxy: proxy, points: points, order: order, labels: labels,
+                           gap: gap, valueFormat: valueFormat)
+        }
+    }
+}
+
+/// The line under the pointer and the readout beside it.
+///
+/// A view of its own, laid over the chart, because the pointer moves many times a
+/// second: as the chart's own state, every move built its nine hundred marks again,
+/// two frames' work to shift one dashed line.
+private struct ChartCrosshair: View {
+    let proxy: ChartProxy
+    let points: [SeriesPoint]
+    let order: [String]
+    let labels: [String]?
+    let gap: TimeInterval
+    let valueFormat: (Double) -> String
+
+    @State private var hoverDate: Date?
+    /// Which side of the plot the readout sits on. It moves out of the pointer's
+    /// way: as the pointer nears it, it crosses to the other side.
+    @State private var readoutOnLeft = false
+
+    var body: some View {
+        // This covers the whole chart, axis labels included, not just the plot -
+        // so the pointer's x has to be taken relative to the plot frame, or the
+        // crosshair lands a label's width to the right of the pointer. (It did.)
+        GeometryReader { geometry in
+            Rectangle()
+                .fill(.clear)
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        let plot = geometry[plotFrame]
+                        // Over the axis labels it stops at the plot's edge.
+                        let x = min(max(location.x - plot.minX, 0), plot.width)
+                        hoverDate = proxy.value(atX: x, as: Date.self)
+                        // Hysteresis: cross to the left once the pointer is
+                        // well into the right third, and back once it is well
+                        // into the left third. A single threshold would have
+                        // the readout flapping whenever the pointer sat on it.
+                        let share = x / max(plot.width, 1)
+                        if share > 0.64 { readoutOnLeft = true }
+                        else if share < 0.36 { readoutOnLeft = false }
+                    case .ended:
+                        hoverDate = nil
                     }
+                }
+            // Under a resting pointer the line goes with the data, out past the left
+            // edge in the end, where there is no plot to draw it on.
+            if let hoverDate, let plotFrame = proxy.plotFrame,
+               let x = proxy.position(forX: hoverDate), x > -1 {
+                let plot = geometry[plotFrame]
+                Path { path in
+                    path.move(to: CGPoint(x: plot.minX + x, y: plot.minY))
+                    path.addLine(to: CGPoint(x: plot.minX + x, y: plot.maxY))
+                }
+                .stroke(Palette.ink.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .allowsHitTesting(false)
             }
         }
         .overlay(alignment: readoutOnLeft ? .topLeading : .topTrailing) {
@@ -223,13 +252,10 @@ struct TimeChart: View {
     }
 
     private func readout(at date: Date) -> [(String, Color, Double)]? {
-        guard !points.isEmpty else { return nil }
         var result: [(String, Color, Double)] = []
         for (index, series) in order.enumerated() {
-            let candidates = points.filter { $0.series == series }
-            guard let nearest = candidates.min(by: {
-                abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
-            }) else { continue }
+            guard let nearest = ChartSampling.nearest(points.filter { $0.series == series }, to: date, gap: gap)
+            else { continue }
             let label = labels.flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? series
             result.append((label, Palette.color(index), nearest.value))
         }
