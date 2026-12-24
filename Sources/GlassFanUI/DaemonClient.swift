@@ -59,14 +59,12 @@ final class DaemonClient {
         var hasFans = false
     }
     private(set) var isConnected = false { didSet { pages.allObjects.forEach { $0.isConnected = isConnected } } }
-    private(set) var lastError: String?
     /// When the daemon went quiet: contact lost, or the first attempt refused. Nil
     /// while connected. Tells a restart apart from a daemon that is not coming back.
     private(set) var quietSince: Date? { didSet { pages.allObjects.forEach { $0.quietSince = quietSince } } }
 
     /// Not private for the tests, which put a socket of their own here.
     @ObservationIgnored var fd: Int32 = -1
-    private var readerThread: Thread?
     private let historyLimit = 1800
 
     /// Optimistic overlay while an edit is in flight. The daemon stays the source of
@@ -198,7 +196,6 @@ final class DaemonClient {
         }
         guard result == 0 else {
             close(socketFD)
-            lastError = L10n.t("Демон не отвечает", "Daemon is not responding")
             if quietSince == nil { quietSince = Date() }
             return
         }
@@ -208,14 +205,12 @@ final class DaemonClient {
 
         fd = socketFD
         isConnected = true
-        lastError = nil
         quietSince = nil
         send(.hello)
 
         let thread = Thread { [weak self] in self?.readLoop(socketFD) }
         thread.name = "glassfan.reader"
         thread.start()
-        readerThread = thread
     }
 
     private nonisolated func readLoop(_ socketFD: Int32) {
@@ -240,7 +235,6 @@ final class DaemonClient {
     private func handleDisconnect() {
         isConnected = false
         fd = -1
-        lastError = L10n.t("Связь с демоном потеряна", "Lost contact with the daemon")
         quietSince = Date()
         reconnectSoon()
     }
@@ -301,8 +295,8 @@ final class DaemonClient {
             }
             reconcileConfig(with: snapshot.config)
 
-        case .failure(let text):
-            lastError = text
+        case .failure:
+            break
         }
     }
 
@@ -413,9 +407,5 @@ final class DaemonClient {
 
     func reading(for key: String) -> Double? {
         snapshot?.sensors.first { $0.key == key }?.value
-    }
-
-    var hottest: SensorReading? {
-        snapshot?.sensors.max { $0.value < $1.value }
     }
 }
