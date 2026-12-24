@@ -149,6 +149,40 @@ struct ChartBreakTests {
     }
 }
 
+/// The chart's five minutes were counted from wherever the data began, so every minute
+/// the whole grid jumped a minute forward while the line slid left.
+@Suite("Chart grid")
+struct ChartGridTests {
+    private func times(_ length: Double, endingAt end: Double) -> [Double]? {
+        ChartSampling.gridTimes(in: Date(timeIntervalSince1970: end - length)...Date(timeIntervalSince1970: end))
+            .map { $0.map(\.timeIntervalSince1970) }
+    }
+
+    @Test("a grid line stays with its time as the window slides", arguments: [300.0, 900, 1800])
+    func gridTravelsWithTheData(window: Double) throws {
+        for end in stride(from: 100_000.0, to: 100_600, by: 5) {
+            let before = try #require(times(window, endingAt: end))
+            let after = try #require(times(window, endingAt: end + 5))
+            // The step may only lose a line off the left and gain one on the right.
+            #expect(before.filter { $0 >= end + 5 - window } == after.filter { $0 <= end })
+            #expect((3...7).contains(after.count))
+        }
+    }
+
+    @Test("a short history still has a time to its name", arguments: Array(stride(from: 120.0, through: 900, by: 15)))
+    func shortHistoriesAreLabelled(length: Double) throws {
+        for end in stride(from: 100_000.0, to: 100_300, by: 5) {
+            // The chart leaves the last sliver without labels: there is no room there.
+            #expect(try #require(times(length, endingAt: end)).contains { $0 <= end - length * 0.035 })
+        }
+    }
+
+    @Test("under two minutes the axis is left to itself")
+    func tooShortForWholeMinutes() {
+        #expect(times(90, endingAt: 100_000) == nil)
+    }
+}
+
 /// Ticking a sensor puts it on the chart, or says why it cannot. What it must never do
 /// again is accept the tick and change nothing: the chart drew the first six of the
 /// ticked keys and the seventh was announced as a number in the corner of a legend,

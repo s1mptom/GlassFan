@@ -37,10 +37,7 @@ struct TimeChart: View {
     /// What each series in `order` is called on screen.
     var labels: [String]? = nil
     let unit: String
-    var includesZero: Bool = false
-    /// Explicit y range. Needed whenever an area is drawn: an AreaMark anchors to zero
-    /// and drags the scale down with it, which flattens a band of temperatures into the
-    /// top quarter of the plot.
+    /// Explicit y range; without one, the data's own with a little air.
     var yDomain: ClosedRange<Double>?
     /// Fills under the first series, to give the chart some weight without adding ink
     /// to every line.
@@ -50,48 +47,55 @@ struct TimeChart: View {
     var gap: TimeInterval = .infinity
     var valueFormat: (Double) -> String
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var traced: CGFloat = Runtime.isPreview ? 1 : 0
 
     private var firstSeries: String? { order.first }
 
-    /// Always an explicit range: `.automatic` would let an AreaMark anchor the scale to
-    /// zero and squash the lines into the top of the plot.
+    /// Always an explicit range: the area under the first line has to stand on the
+    /// plot's floor, and only a range given here says where that is.
     private var effectiveDomain: ClosedRange<Double> {
         if let yDomain { return yDomain }
         let values = points.map(\.value)
         guard let low = values.min(), let high = values.max() else { return 0...1 }
-        if includesZero { return 0...(high * 1.08 + 1) }
         let padding = max((high - low) * 0.12, 1)
         return (low - padding)...(high + padding)
+    }
+
+    private var span: ClosedRange<Date>? {
+        let dates = points.lazy.map(\.date)
+        guard let first = dates.min(), let last = dates.max(), last > first else { return nil }
+        return first...last
     }
 
     /// The newest time a tick may still be labelled at. A tick closer than this to
     /// the right edge has no room for its label: the chart cut it to "1…", or,
     /// unclipped, sliced it through at the plot's edge.
     private var lastLabelledDate: Date? {
-        let dates = points.lazy.map(\.date)
-        guard let first = dates.min(), let last = dates.max(), last > first else { return nil }
-        return last.addingTimeInterval(-last.timeIntervalSince(first) * 0.035)
+        span.map { $0.upperBound.addingTimeInterval(-$0.upperBound.timeIntervalSince($0.lowerBound) * 0.035) }
     }
 
     var body: some View {
-        Chart {
+        let domain = effectiveDomain
+        return Chart {
             if areaUnderFirst, let firstSeries {
                 ForEach(points.filter { $0.series == firstSeries }) { point in
                     AreaMark(
                         x: .value(L10n.t("Время", "Time"), point.date),
-                        y: .value(unit, point.value),
-                        series: .value("Line", point.line),
-                        stacking: .unstacked
+                        // Left to itself an area reaches down to zero, far below the
+                        // plot, and tinted the time labels on its way.
+                        yStart: .value(unit, domain.lowerBound),
+                        yEnd: .value(unit, point.value),
+                        series: .value("Line", point.line)
                     )
                     // Fading to nothing over the full height left a wash dense enough
-                    // to sit on top of the cooler series; most of the fall now happens
-                    // in the first half.
+                    // to sit on top of the cooler series; most of the fall happens
+                    // in the first two thirds.
                     .foregroundStyle(
                         LinearGradient(
                             stops: [
                                 .init(color: Palette.color(0).opacity(0.22), location: 0),
-                                .init(color: Palette.color(0).opacity(0.05), location: 0.4),
+                                .init(color: Palette.color(0).opacity(0.05), location: 0.64),
                                 .init(color: .clear, location: 1),
                             ],
                             startPoint: .top, endPoint: .bottom)
@@ -121,7 +125,7 @@ struct TimeChart: View {
         // Domain given, not inferred: otherwise colours go to series in the order
         // they first turn up in the data, which is not the order of the legend.
         .chartForegroundStyleScale(domain: order, range: order.indices.map { Palette.color($0) })
-        .chartYScale(domain: effectiveDomain)
+        .chartYScale(domain: domain)
         .chartLegend(.hidden)
         .chartYAxis {
             AxisMarks(position: .leading) { value in
@@ -137,15 +141,10 @@ struct TimeChart: View {
         }
         .chartXAxis {
             let limit = lastLabelledDate
-            AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                AxisGridLine().foregroundStyle(Palette.ink.opacity(0.05))
-                AxisValueLabel {
-                    if let date = value.as(Date.self), limit.map({ date <= $0 }) ?? true {
-                        Text(date, format: .dateTime.hour().minute())
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.ink.opacity(0.45))
-                    }
-                }
+            if let times = span.flatMap(ChartSampling.gridTimes) {
+                AxisMarks(values: times) { timeMark($0, limit: limit) }
+            } else {
+                AxisMarks(values: .automatic(desiredCount: 5)) { timeMark($0, limit: limit) }
             }
         }
         // Room inside the mask for the top value label: when the scale's top lands
@@ -167,11 +166,23 @@ struct TimeChart: View {
         .compositingGroup()
         .onAppear {
             guard !Runtime.isPreview else { return }
-            withAnimation(.easeInOut(duration: 1.5).delay(0.15)) { traced = 1 }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.5).delay(0.15)) { traced = 1 }
         }
         .chartOverlay { proxy in
             ChartCrosshair(proxy: proxy, points: points, order: order, labels: labels,
                            gap: gap, valueFormat: valueFormat)
+        }
+    }
+
+    @AxisMarkBuilder
+    private func timeMark(_ value: AxisValue, limit: Date?) -> some AxisMark {
+        AxisGridLine().foregroundStyle(Palette.ink.opacity(0.05))
+        AxisValueLabel {
+            if let date = value.as(Date.self), limit.map({ date <= $0 }) ?? true {
+                Text(date, format: .dateTime.hour().minute())
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.ink.opacity(0.45))
+            }
         }
     }
 }

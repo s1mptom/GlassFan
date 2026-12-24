@@ -113,6 +113,21 @@ enum ChartSampling {
         return points.min { distance($0) < distance($1) }.flatMap { distance($0) <= gap / 2 ? $0 : nil }
     }
 
+    /// The times the chart's grid stands on: whole fives of minutes, or whole minutes
+    /// while there are ten of them or fewer.
+    ///
+    /// Left to itself the axis counts its five minutes from wherever the data begins,
+    /// so 19:49, 19:54, 19:59 became 19:50, 19:55, 20:00 a minute later: the grid
+    /// jumped instead of travelling with the line. `nil` under two minutes, which hold
+    /// too few whole ones to go by.
+    static func gridTimes(in span: ClosedRange<Date>) -> [Date]? {
+        let start = span.lowerBound.timeIntervalSince1970, end = span.upperBound.timeIntervalSince1970
+        guard end - start >= 120 else { return nil }
+        let step: TimeInterval = end - start > 600 ? 300 : 60
+        return stride(from: (start / step).rounded(.up) * step, through: end, by: step)
+            .map(Date.init(timeIntervalSince1970:))
+    }
+
     /// A range that holds the data with a little air, snapped outward to whole
     /// `step`s so that a reading drifting by a tenth of a degree does not redraw
     /// the axis. Never anchored at zero: room temperature is not a meaningful
