@@ -40,7 +40,8 @@ struct CurveGroups: View {
                 HStack(alignment: .top, spacing: 6) {
                     chips(0)
                     Spacer(minLength: 0)
-                    addSensor(0)
+                    // As tall as a chip, so the plus is level with the first row of them.
+                    addSensor(0).frame(height: 22)
                 }
             } else {
                 GlassDropList(count: curves.count, selection: $editing) { index in card(index) }

@@ -45,7 +45,7 @@ struct FansView: View {
             .frame(width: Self.sidebarWidth)
     }
 
-    private static let sidebarWidth: CGFloat = 232
+    private static let sidebarWidth: CGFloat = 240
 
     private var sidebarContent: some View {
         VStack(spacing: Metrics.gap) {
@@ -195,7 +195,7 @@ struct FansView: View {
 
     private func detail(_ fan: FanReading) -> some View {
         let settingsBinding = binding(for: fan)
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: Metrics.gap) {
             if installer.status == .outdated {
                 // Said where it bites: this is the screen whose settings the old
                 // daemon will not honour.

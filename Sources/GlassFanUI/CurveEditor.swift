@@ -332,7 +332,9 @@ struct CurveEditor: View {
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(role == .idle ? Palette.ink.opacity(0.45) : role.colour))
-                context.draw(label, at: CGPoint(x: at.x + 9, y: at.y - 9), anchor: .leading)
+                // Under the line when there is no room over it: the canvas ends there.
+                context.draw(label, at: CGPoint(x: at.x + 9, y: at.y < plot.minY + 14 ? at.y + 9 : at.y - 9),
+                             anchor: .leading)
             }
         }
         .allowsHitTesting(false)
@@ -413,10 +415,7 @@ struct CurveEditor: View {
             // tooltip, which was small, floated over the axis labels and looked
             // like it was trying to squeeze into the interface. A caption under
             // the plot is always there and in nobody's way.
-            // Both halves say "double", because the short form did not and was read
-            // as "click a point to remove it" - which does nothing, and looks broken.
-            Text(L10n.t("Двойной клик: по пустому месту — добавить точку, по точке — убрать её",
-                        "Double-click empty space to add a point, double-click a point to remove it"))
+            Text(clickHint)
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.ink.opacity(0.45))
                 .fixedSize()
@@ -433,7 +432,9 @@ struct CurveEditor: View {
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(Palette.ink.opacity(0.45))
-                    .position(x: plot.minX - 20, y: plot.maxY - plot.height * fraction)
+                    .fixedSize()
+                    .frame(width: 28, alignment: .trailing)
+                    .position(x: plot.minX - 22, y: plot.maxY - plot.height * fraction)
             }
         }
         // Labels take no clicks. Each is `.position`ed, and a positioned view fills the
@@ -442,6 +443,22 @@ struct CurveEditor: View {
         // landed on an axis label instead of the point, fell through to the editor's
         // own double-click, and added a point where one was being removed.
         .allowsHitTesting(false)
+    }
+
+    /// Both halves say "double", because the short form did not and was read
+    /// as "click a point to remove it" - which does nothing, and looks broken.
+    /// For the same reason only what a double click can do now is promised: a curve
+    /// keeps its last two points and takes no more than ten.
+    private var clickHint: String {
+        switch curve.points.count {
+        case ...FanCurve.minPoints:
+            L10n.t("Двойной клик по пустому месту — добавить точку", "Double-click empty space to add a point")
+        case FanCurve.maxPoints...:
+            L10n.t("Двойной клик по точке — убрать её", "Double-click a point to remove it")
+        default:
+            L10n.t("Двойной клик: по пустому месту — добавить точку, по точке — убрать её",
+                   "Double-click empty space to add a point, double-click a point to remove it")
+        }
     }
 }
 

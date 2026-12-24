@@ -136,7 +136,8 @@ extension View {
     func riseIn(_ delay: Double = 0) -> some View { modifier(RiseIn(delay: delay)) }
 }
 
-/// Wraps chips onto as many rows as they need.
+/// Wraps chips onto as many rows as they need. None is wider than a row: a long name
+/// gives way inside its chip.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
@@ -144,7 +145,7 @@ struct FlowLayout: Layout {
         let maxWidth = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
             if x + size.width > maxWidth, x > 0 {
                 x = 0
                 y += rowHeight + spacing
@@ -159,7 +160,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x + size.width > bounds.maxX, x > bounds.minX {
                 x = bounds.minX
                 y += rowHeight + spacing
@@ -186,6 +187,10 @@ struct SensorChip: View {
             Text(name)
                 .font(.system(size: 11))
                 .foregroundStyle(highlighted ? Palette.heat : Palette.ink.opacity(0.78))
+                .lineLimit(1)
+                // In the middle: cut at the end, every core lost its number.
+                .truncationMode(.middle)
+                .help(name)
             Text(Format.temperature(value))
                 .font(.system(size: 11))
                 .monospacedDigit()
