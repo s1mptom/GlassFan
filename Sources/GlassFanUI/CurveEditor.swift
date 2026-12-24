@@ -305,9 +305,40 @@ struct CurveEditor: View {
                                     }
                 )
                 .accessibilityLabel(L10n.t("Точка кривой", "Curve point"))
-                .accessibilityValue(L10n.t("\(Int(point.temperature)) градусов, \(Int(point.rpm)) оборотов в минуту",
-                                           "\(Int(point.temperature)) degrees, \(Int(point.rpm)) rpm"))
+                .accessibilityValue(L10n.t("\(point.degrees) градусов, \(Int(point.rpm)) оборотов в минуту",
+                                           "\(point.degrees) degrees, \(Int(point.rpm)) rpm"))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: nudge(index, rpm: 100)
+                    case .decrement: nudge(index, rpm: -100)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityActions {
+                    Button(L10n.t("На полградуса холоднее", "Half a degree cooler")) { nudge(index, temperature: -CurveAxis.snap) }
+                    Button(L10n.t("На полградуса теплее", "Half a degree warmer")) { nudge(index, temperature: CurveAxis.snap) }
+                    if curve.points.count > FanCurve.minPoints {
+                        Button(L10n.t("Убрать точку", "Remove the point")) { curve.removePoint(at: index) }
+                    }
+                }
         }
+    }
+
+    private func nudge(_ index: Int, temperature: Double = 0, rpm: Double = 0) {
+        guard curve.points.indices.contains(index) else { return }
+        curve.movePoint(at: index, to: Self.nudged(curve.points, at: index, temperature: temperature, rpm: rpm,
+                                                   within: tempRange, maxRPM: limits.maxRPM))
+    }
+
+    /// Where a point goes when it is moved without a pointer, a step at a time. It stops
+    /// at its neighbours: past one it would change places with it in the list, and the
+    /// next step would move the neighbour instead.
+    static func nudged(_ points: [CurvePoint], at index: Int, temperature: Double, rpm: Double,
+                       within range: ClosedRange<Double>, maxRPM: Double) -> CurvePoint {
+        let low = index > 0 ? points[index - 1].temperature : range.lowerBound
+        let high = index + 1 < points.count ? points[index + 1].temperature : range.upperBound
+        return CurvePoint(temperature: min(max(points[index].temperature + temperature, low), high),
+                          rpm: min(max(points[index].rpm + rpm, 0), maxRPM))
     }
 
     /// Where each curve other than the driving one stands: at its own sensors'

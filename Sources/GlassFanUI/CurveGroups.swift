@@ -109,6 +109,8 @@ struct CurveGroups: View {
         .accessibilityLabel(L10n.t("Кривая \(index + 1)", "Curve \(index + 1)"))
         .accessibilityAddTraits(role == .editing ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { editing = index }
+        // Its cross is there only under the pointer.
+        .accessibilityAction(named: L10n.t("Убрать кривую \(index + 1)", "Remove curve \(index + 1)")) { removeCurve(index) }
     }
 
     private func tags(_ index: Int) -> some View {

@@ -136,46 +136,47 @@ struct FansView: View {
 
     private func fanRow(_ item: FanReading) -> some View {
         let isSelected = item.index == (fan?.index ?? -1)
-        return HStack(spacing: Metrics.gap) {
-            FanDial(rpm: item.actualRPM, limits: item.limits, controlled: item.forced,
-                    alert: item.alerting,
-                    size: 52, showsCaption: false, showsValue: false)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.t("Вентилятор \(item.index + 1)", "Fan \(item.index + 1)"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink.opacity(0.6))
-                Text(Format.rpm(item.actualRPM))
-                    .font(.system(size: 20, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(item.forced ? Palette.ink : Palette.ink.opacity(0.86))
-                Text(modeCaption(item))
-                    .font(.system(size: 12))
-                    .foregroundStyle(item.alerting ? Palette.critical
-                                     : item.forced ? Palette.calm : Palette.ink.opacity(0.5))
+        return Button { window.fan = item.index } label: {
+            HStack(spacing: Metrics.gap) {
+                FanDial(rpm: item.actualRPM, limits: item.limits, controlled: item.forced,
+                        alert: item.alerting,
+                        size: 52, showsCaption: false, showsValue: false)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.t("Вентилятор \(item.index + 1)", "Fan \(item.index + 1)"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink.opacity(0.6))
+                    Text(Format.rpm(item.actualRPM))
+                        .font(.system(size: 20, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(item.forced ? Palette.ink : Palette.ink.opacity(0.86))
+                    Text(modeCaption(item))
+                        .font(.system(size: 12))
+                        .foregroundStyle(item.alerting ? Palette.critical
+                                         : item.forced ? Palette.calm : Palette.ink.opacity(0.5))
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                    .fill(Palette.ink.opacity(isSelected ? 0.075
+                                              : (hoveredFan == item.index ? 0.055 : 0.03)))
+                    .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+                        .strokeBorder(Palette.ink.opacity(isSelected ? 0.16
+                                                          : (hoveredFan == item.index ? 0.12 : 0.07)),
+                                      lineWidth: 0.5))
+            )
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: fan?.index)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                .fill(Palette.ink.opacity(isSelected ? 0.075
-                                          : (hoveredFan == item.index ? 0.055 : 0.03)))
-                .overlay(RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-                    .strokeBorder(Palette.ink.opacity(isSelected ? 0.16
-                                                      : (hoveredFan == item.index ? 0.12 : 0.07)),
-                                  lineWidth: 0.5))
-        )
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: fan?.index)
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) {
                 hoveredFan = inside ? item.index : (hoveredFan == item.index ? nil : hoveredFan)
             }
         }
-        .onTapGesture { window.fan = item.index }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func modeCaption(_ item: FanReading) -> String {
@@ -338,6 +339,8 @@ struct FansView: View {
                     set: { rpm.wrappedValue = ($0 / 50).rounded() * 50 }
                 ), in: 0...fan.limits.maxRPM)
                 .tint(Palette.calm)
+                .accessibilityLabel(L10n.t("Обороты", "Speed"))
+                .accessibilityValue("\(Format.rpm(rpm.wrappedValue)) " + L10n.t("об/мин", "rpm"))
                 .padding(.horizontal, 40)
                 Spacer()
             }

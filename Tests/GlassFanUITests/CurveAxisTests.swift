@@ -3,6 +3,7 @@ import FanKit
 @testable import GlassFanUI
 
 @Suite("Curve axis and fan sparkline")
+@MainActor
 struct CurveAxisTests {
     @Test("every curve is on it whole, a palm rest's beside a processor's")
     func fits() {
@@ -27,5 +28,17 @@ struct CurveAxisTests {
         let runs = FanSparkline.runs(samples, fan: 0, gap: 5)
         #expect(runs.map { $0.map(\.t) } == [[0, 1, 2], [60, 61]])
         #expect(FanSparkline.runs(samples, fan: 1, gap: 5).isEmpty)
+    }
+
+    @Test("a point stepped along without a pointer stops at its neighbours and the plot's edges")
+    func nudged() {
+        let points = [CurvePoint(temperature: 40, rpm: 50), CurvePoint(temperature: 40.5, rpm: 5300)]
+        func moved(_ index: Int, _ temperature: Double, _ rpm: Double) -> CurvePoint {
+            CurveEditor.nudged(points, at: index, temperature: temperature, rpm: rpm, within: 40...60, maxRPM: 5348)
+        }
+        #expect(moved(1, 0.5, -100) == CurvePoint(temperature: 41, rpm: 5200))
+        #expect(moved(1, -1, 100) == CurvePoint(temperature: 40, rpm: 5348))
+        #expect(moved(0, 1, 0).temperature == 40.5)
+        #expect(moved(0, -0.5, -100) == CurvePoint(temperature: 40, rpm: 0))
     }
 }

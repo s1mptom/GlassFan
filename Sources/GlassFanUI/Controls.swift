@@ -48,6 +48,8 @@ struct LabelledSlider: View {
             }
             Slider(value: stepped, in: range)
                 .tint(tint)
+                .accessibilityLabel(title)
+                .accessibilityValue(valueText)
             if let footnote {
                 Text(footnote)
                     .font(.system(size: 12))
