@@ -88,8 +88,9 @@ struct OverviewView: View {
     }
 
     private func dials(_ samples: [HistorySample]) -> some View {
-        HStack(spacing: Metrics.gap) {
-            ForEach(client.snapshot?.fans ?? []) { fan in
+        let fans = client.snapshot?.fans ?? []
+        return HStack(spacing: Metrics.gap) {
+            ForEach(fans) { fan in
                 HStack(alignment: .center, spacing: Metrics.inset) {
                     FanDial(rpm: fan.actualRPM, limits: fan.limits, controlled: fan.forced,
                             alert: fan.alerting, size: 108)
@@ -99,13 +100,15 @@ struct OverviewView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Palette.ink.opacity(0.92))
 
-                        modeChip(fan)
+                        modeChip(fan).fixedSize()
 
                         Text(subtitle(for: fan))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink.opacity(0.6))
                     }
-                    .fixedSize()
+                    // The width goes to the words first, and a line too long even so
+                    // wraps: held to one, it pushed the page out past the window.
+                    .layoutPriority(1)
 
                     // How it has been turning over the chart's own stretch of time: the
                     // two are read together, a hump here under a hump there.
@@ -119,7 +122,8 @@ struct OverviewView: View {
                                      tint: fan.alerting ? Palette.critical
                                          : fan.forced ? Palette.calm : Palette.ink.opacity(0.45))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Room for the maximum on one line, where there are only two to a row.
+                    .frame(minWidth: fans.count > 2 ? nil : 90, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .card()
@@ -128,10 +132,11 @@ struct OverviewView: View {
     }
 
     private func modeChip(_ fan: FanReading) -> some View {
-        let refused = fan.failureCaption != nil
+        let alerting = fan.alerting
         let controlled = fan.forced
         let label: String = {
             if let failure = fan.failureCaption { return failure }
+            if fan.emergency { return L10n.t("аварийный режим", "emergency") }
             switch fan.mode {
             case .auto:  return L10n.t("Система", "System")
             case .fixed: return L10n.t("Фиксировано", "Fixed")
@@ -139,10 +144,11 @@ struct OverviewView: View {
             }
         }()
 
-        // A refused write is the app failing at its one job, so it gets the alarm
-        // colour rather than the same grey a fan on auto gets.
-        let accent: Color = refused ? Palette.critical
-                                    : controlled ? Palette.calm : Palette.ink.opacity(0.66)
+        // A refused write is the app failing at its one job, and an emergency is a Mac
+        // too hot, so they get the alarm colour rather than the grey a fan on auto
+        // gets. Taking control is neither, and stays grey.
+        let accent: Color = alerting ? Palette.critical
+                                     : controlled ? Palette.calm : Palette.ink.opacity(0.66)
 
         // The chip is the way into that fan's settings: one click lands on the
         // Fans screen with this fan already selected.
@@ -151,7 +157,7 @@ struct OverviewView: View {
             WindowState.shared.screen = .fans
         } label: {
           HStack(spacing: 7) {
-            if refused {
+            if alerting {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(Palette.critical)
@@ -167,10 +173,10 @@ struct OverviewView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(
-            Capsule().fill(refused ? Palette.critical.opacity(0.14)
+            Capsule().fill(alerting ? Palette.critical.opacity(0.14)
                            : controlled ? Palette.calm.opacity(0.16) : Palette.ink.opacity(0.07))
                 .overlay(Capsule().strokeBorder(
-                    refused ? Palette.critical.opacity(0.35)
+                    alerting ? Palette.critical.opacity(0.35)
                     : controlled ? Palette.calm.opacity(0.32) : Palette.ink.opacity(0.14),
                     lineWidth: 0.5))
           )
@@ -181,7 +187,8 @@ struct OverviewView: View {
     }
 
     private func subtitle(for fan: FanReading) -> String {
-        if fan.emergency { return L10n.t("аварийный режим", "emergency") }
+        // The chip names the emergency itself, unless it has a failure to name.
+        if fan.emergency, fan.failureCaption != nil { return L10n.t("аварийный режим", "emergency") }
         // Without this the fan reads "write refused" and "under control" at once.
         if let failure = fan.failureSubtitle { return failure }
         if let temp = fan.drivingTemp, fan.mode == .curve {
