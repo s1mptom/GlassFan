@@ -15,8 +15,10 @@ done
 
 echo "==> Making sure the fans are back under system control"
 # Before the files go: with the binary gone nobody could give back what is still held.
-run_root /usr/local/libexec/glassfan/fanctld --clear-lock \
-    || echo "    Not checked: the installed daemon could not be run."
+# The first versions do not know the flag, and would start as a daemon instead.
+DAEMON=/usr/local/libexec/glassfan/fanctld
+{ grep -q -- --clear-lock "$DAEMON" 2>/dev/null && run_root "$DAEMON" --clear-lock; } \
+    || echo "    Not checked: the installed daemon cannot do it."
 
 echo "==> Removing files"
 run_root rm -f "/Library/LaunchDaemons/${LABEL}.plist"

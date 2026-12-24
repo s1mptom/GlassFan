@@ -55,6 +55,8 @@ load_daemon() {
 if launchctl print system/"$LABEL" >/dev/null 2>&1; then
     echo
     echo "==> Stopping the installed daemon"
+    # The password once, before there is anything to bring back.
+    run_root true || { echo "Nothing was changed."; exit 1; }
     trap 'echo "Bringing the installed daemon back."; load_daemon || true; _cleanup_askpass' EXIT
     run_root launchctl bootout system/"$LABEL" 2>/dev/null || true
     # bootout returns before the old daemon has gone.
