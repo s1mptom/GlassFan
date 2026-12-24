@@ -2,6 +2,7 @@ import SwiftUI
 import FanKit
 
 public struct GlassFanApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var client = DaemonClient()
     @State private var installer = DaemonInstaller()
     @Environment(\.openWindow) private var openWindow
@@ -64,10 +65,13 @@ public struct GlassFanApp: App {
                 .frame(minWidth: 900, minHeight: 600)
                 .environment(client)
                 .environment(installer)
+                // Again each time the window is opened, not once for the app.
                 .task {
+                    if !client.hasStarted { Self.sayGoodbyeOnQuit(client) }
                     client.start()
                     installer.refresh()
-                    Self.sayGoodbyeOnQuit(client)
+                    MainWindowOpener.openWindow = openWindow
+                    MenuBarItem.shared.install(client: client, installer: installer)
                     if LaunchAtLogin.openedApp {
                         await LaunchAtLogin.putWindowAway()
                     } else {
@@ -103,93 +107,13 @@ public struct GlassFanApp: App {
         // Below this the fan sidebar and the detail pane start colliding and the
         // headline row runs out of room, so the window simply refuses to go there.
         .windowResizability(.contentMinSize)
-
-        MenuBarExtra {
-            MenuBarPanel()
-                .environment(client)
-                .environment(installer)
-        } label: {
-            MenuBarLabel()
-                .environment(client)
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
-/// The strip in the menu bar: the hottest sensor, nothing else. The speeds are a
-/// click away in the panel; next to the temperature they took as much room again.
-struct MenuBarLabel: View {
-    @Environment(DaemonClient.self) private var client
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        // Off `headline` rather than the whole reading: this label is on screen
-        // whatever the window is doing, and the rest is held back while nobody is
-        // looking at it.
-        Image(nsImage: Self.render(symbol: !client.isConnected ? "exclamationmark.triangle"
-                                        : client.headline.hasFans ? "fan" : "thermometer.medium",
-                                   temperature: client.headline.hottest.map(Format.temperature)))
-            .accessibilityLabel(client.headline.hottest.map(Format.temperature) ?? "GlassFan")
-        // Measurement hook for the menu bar's "Open window": the label lives as
-        // long as the app does, so it can reopen a closed window after the test
-        // has moved focus to another app. GLASSFAN_REOPEN_PLAIN=1 uses the old,
-        // bare openWindow, for comparison.
-        .task {
-            guard let delay = ProcessInfo.processInfo.environment["GLASSFAN_REOPEN_AFTER"]
-                .flatMap(Double.init) else { return }
-            try? await Task.sleep(for: .seconds(delay))
-            Diagnostics.log("[reopen] before: " + MainWindowOpener.describe())
-            if ProcessInfo.processInfo.environment["GLASSFAN_REOPEN_PLAIN"] == "1" {
-                openWindow(id: "main")
-            } else {
-                MainWindowOpener.open(using: openWindow)
-            }
-            try? await Task.sleep(for: .seconds(1))
-            Diagnostics.log("[reopen] after:  " + MainWindowOpener.describe())
-        }
-    }
-}
-
-extension MenuBarLabel {
-    /// The label drawn as a picture. The menu bar takes a label's text and sets it in its
-    /// own font, digits proportional and every modifier dropped, and lays the items out
-    /// by width - so a reading going from 70 to 71 nudged every item after it. Drawn here,
-    /// the digits are fixed-width and the number keeps the width of its widest likely
-    /// value, so it changes in place. A template, so the menu bar colours it as it
-    /// would its own text.
-    @MainActor private static var last: (symbol: String, temperature: String?, image: NSImage)?
-
-    @MainActor
-    static func render(symbol: String, temperature: String?) -> NSImage {
-        if let last, last.symbol == symbol, last.temperature == temperature { return last.image }
-        let size = NSFont.menuBarFont(ofSize: 0).pointSize
-        let content = HStack(spacing: 4) {
-            Image(systemName: symbol)
-            if let temperature {
-                Text(temperature).holdingWidth(of: "88°")
-            }
-        }
-        .font(.system(size: size))
-        .monospacedDigit()
-        .foregroundStyle(.black)
-        .padding(.vertical, 1)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        let image = renderer.nsImage ?? NSImage()
-        image.isTemplate = true
-        last = (symbol, temperature, image)
-        return image
-    }
-}
-
-private extension View {
-    /// At least as wide as `widest` would be, digit for digit.
-    func holdingWidth(of widest: String) -> some View {
-        ZStack(alignment: .trailing) {
-            Text(widest).hidden()
-            self
-        }
-    }
+/// The app is its menu bar item as much as its window. An app with a window alone quits
+/// when that is closed.
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
 /// Named `Screen` rather than `Section` so it does not shadow `SwiftUI.Section`,

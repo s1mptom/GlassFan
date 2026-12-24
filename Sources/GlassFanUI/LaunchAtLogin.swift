@@ -31,7 +31,10 @@ enum LaunchAtLogin {
 
     /// Puts the window away, unseen: transparent while it is set up, which takes a moment,
     /// then closed as a user would close it.
+    /// Once: the window asks again each time it appears, and would shut itself on whoever
+    /// opened it from the menu bar.
     static func putWindowAway() async {
+        openedApp = false
         guard let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.styleMask.contains(.titled) })
         else { return }
         window.alphaValue = 0

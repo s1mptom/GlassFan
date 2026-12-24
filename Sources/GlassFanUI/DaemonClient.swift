@@ -158,7 +158,13 @@ final class DaemonClient {
         return client
     }
 
+    private(set) var hasStarted = false
+
+    /// Once: the window asks each time it is opened, and a second connection would hand
+    /// over every reading twice.
     func start() {
+        guard !hasStarted else { return }
+        hasStarted = true
         if DemoFixture.isEnabled {
             let curves = Int(ProcessInfo.processInfo.environment["GLASSFAN_DEMO_CURVES"] ?? "") ?? 1
             let snapshot = DemoFixture.snapshot(curves: curves)

@@ -10,7 +10,6 @@ import FanKit
 struct MenuBarPanel: View {
     @Environment(DaemonClient.self) private var client
     @Environment(DaemonInstaller.self) private var installer
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -37,7 +36,7 @@ struct MenuBarPanel: View {
             // natural size, floating off-centre in it.
             HStack(spacing: 8) {
                 Button {
-                    MainWindowOpener.open(using: openWindow)
+                    MainWindowOpener.open()
                 } label: {
                     Text(L10n.t("Открыть окно", "Open window"))
                         .frame(maxWidth: .infinity)
@@ -55,10 +54,6 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 336)
-        // While this is open it is the one thing looking at the full reading, which is
-        // otherwise held back whenever the window cannot be seen.
-        .onAppear { client.panelIsOpen = true }
-        .onDisappear { client.panelIsOpen = false }
     }
 
     private var header: some View {
@@ -197,14 +192,16 @@ struct MenuBarPanel: View {
 /// onto a screen if it is off all of them, and ordered front regardless.
 @MainActor
 enum MainWindowOpener {
-    static func open(using openWindow: OpenWindowAction) {
-        let panel = NSApp.keyWindow
+    /// The app's own: the panel is outside its scenes, and gets one that does nothing.
+    static var openWindow: OpenWindowAction?
+
+    static func open() {
+        MenuBarItem.shared.dismiss()
         DockPresence.windowOpening()
         NSApp.activate()
-        openWindow(id: "main")
+        openWindow?(id: "main")
         DispatchQueue.main.async {
             guard let window = mainWindow() else { return }
-            if let panel, panel !== window { panel.orderOut(nil) }
             window.collectionBehavior.insert(.moveToActiveSpace)
             if window.isMiniaturized { window.deminiaturize(nil) }
             if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
