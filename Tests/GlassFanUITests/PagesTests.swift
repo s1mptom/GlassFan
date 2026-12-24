@@ -146,14 +146,21 @@ struct PagesTests {
         #expect(MenuBarItem.label(for: live) == label)
     }
 
-    @Test("The panel's mode is the one the fans share, and none when they differ")
+    @Test("The panel's mode is the one the fans on show share, and none when they differ")
     func panelMode() {
+        let fans = (0..<2).map {
+            FanReading(index: $0, actualRPM: 0, targetRPM: 0,
+                       limits: FanLimits(minRPM: 1350, maxRPM: 5349),
+                       mode: .auto, forced: false, drivingTemp: nil, emergency: false)
+        }
         var config = AppConfig.default(fanCount: 2)
-        #expect(MenuBarPanel.sharedMode(config) == .auto)
+        #expect(MenuBarPanel.modes(of: fans, in: config) == [.auto])
         config.fans[1].mode = .curve
-        #expect(MenuBarPanel.sharedMode(config) == nil)
+        #expect(MenuBarPanel.modes(of: fans, in: config) == [.auto, .curve])
+        // Settings of a fan that is not there do not count.
+        #expect(MenuBarPanel.modes(of: [fans[0]], in: config) == [.auto])
         config.fans[0].mode = .curve
-        #expect(MenuBarPanel.sharedMode(config) == .curve)
+        #expect(MenuBarPanel.modes(of: fans, in: config) == [.curve])
     }
 
     @Test("The window's settings reach the defaults once, when they have rested")

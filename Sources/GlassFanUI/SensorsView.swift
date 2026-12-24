@@ -305,14 +305,3 @@ struct SensorsView: View {
         .accessibilityHint(L10n.t("Сортировать по этой колонке", "Sort by this column"))
     }
 }
-
-extension ChartSlots {
-    /// The list after ticking or unticking `key`, with the room counted among the ticked
-    /// sensors this Mac has: another Mac's keys filled the chart with lines nobody could
-    /// see or remove. They stay in the list all the same - a sensor may miss one reading
-    /// and be back at the next.
-    static func toggling(_ key: String, in tracked: [String], present: Set<String>) -> [String]? {
-        if tracked.contains(key) { return toggling(key, in: tracked) }
-        return toggling(key, in: tracked.filter(present.contains)) == nil ? nil : tracked + [key]
-    }
-}

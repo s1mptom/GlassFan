@@ -99,15 +99,18 @@ struct OverviewView: View {
                         Text(L10n.t("Вентилятор \(fan.index + 1)", "Fan \(fan.index + 1)"))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Palette.ink.opacity(0.92))
+                            .fixedSize()
 
                         modeChip(fan).fixedSize()
 
                         Text(subtitle(for: fan))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink.opacity(0.6))
+                            .lineLimit(3)
                     }
                     // The width goes to the words first, and a line too long even so
-                    // wraps: held to one, it pushed the page out past the window.
+                    // wraps: held to one, it pushed the page out past the window. Three at
+                    // most, or with four fans in a row the cards push the chart out.
                     .layoutPriority(1)
 
                     // How it has been turning over the chart's own stretch of time: the
@@ -118,6 +121,7 @@ struct OverviewView: View {
                             .font(.system(size: 11))
                             .monospacedDigit()
                             .foregroundStyle(Palette.ink.opacity(0.5))
+                            .lineLimit(1)
                         FanSparkline(samples: samples, fan: fan.index, maxRPM: fan.limits.maxRPM, gap: gap,
                                      tint: fan.alerting ? Palette.critical
                                          : fan.forced ? Palette.calm : Palette.ink.opacity(0.45))

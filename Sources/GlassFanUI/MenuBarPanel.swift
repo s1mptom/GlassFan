@@ -20,8 +20,7 @@ struct MenuBarPanel: View {
                     fanRow
                     modeSwitch
                     // An older daemon would drop the choice, and the switch spring back.
-                    if client.config?.fans.contains(where: { $0.mode == .curve }) == true,
-                       installer.status != .outdated {
+                    if modes.contains(.curve), installer.status != .outdated {
                         ProfilePicker(fontSize: 11.5)
                     }
                 }
@@ -99,17 +98,19 @@ struct MenuBarPanel: View {
         }
     }
 
-    /// The mode the fans share, or nil when they differ.
-    static func sharedMode(_ config: AppConfig?) -> FanMode? {
-        let modes = Set(config?.fans.map(\.mode) ?? [])
-        return modes.count == 1 ? modes.first : nil
+    /// The modes of the fans on show: the config also keeps the settings of one that is
+    /// not there.
+    static func modes(of fans: [FanReading], in config: AppConfig?) -> Set<FanMode> {
+        Set(fans.map { fan in config?.fans.first { $0.id == fan.index }?.mode ?? .auto })
     }
+
+    private var modes: Set<FanMode> { Self.modes(of: client.snapshot?.fans ?? [], in: client.config) }
 
     /// Switches every fan at once - the panel is for a quick decision, not per-fan work. While
     /// they differ nothing is selected, and a press on any mode gives it to them all.
     private var modeSwitch: some View {
         let current = Binding<FanMode?>(
-            get: { Self.sharedMode(client.config) },
+            get: { modes.count == 1 ? modes.first : nil },
             set: { newMode in
                 guard let newMode else { return }
                 client.edit { config in
