@@ -22,12 +22,6 @@ echo "==> Building ($CONFIG)"
 swift build -c "$CONFIG" --product GlassFan
 swift build -c "$CONFIG" --product fanctld
 
-echo "==> Icon"
-if [[ ! -f build/AppIcon.icns ]]; then
-    swift Scripts/make-icon.swift >/dev/null
-    iconutil -c icns build/GlassFan.iconset -o build/AppIcon.icns
-fi
-
 BIN="$ROOT/.build/$CONFIG/GlassFan"
 [[ -x "$BIN" ]] || { echo "no binary produced"; exit 1; }
 
@@ -42,7 +36,17 @@ cp "$ROOT/.build/$CONFIG/fanctld"                    "$APP/Contents/Resources/fa
 cp "$ROOT/Scripts/install-daemon.sh"                 "$APP/Contents/Resources/"
 cp "$ROOT/Scripts/uninstall-daemon.sh"               "$APP/Contents/Resources/"
 cp "$ROOT/Scripts/com.glassfan.fanctld.plist"         "$APP/Contents/Resources/"
-cp "$ROOT/build/AppIcon.icns"                        "$APP/Contents/Resources/"
+
+# An Icon Composer document, so the system lights the layers itself and recolours them
+# for the dark, clear and tinted appearances. actool also writes an .icns beside it.
+echo "==> Icon"
+PARTIAL="$(mktemp)"
+xcrun actool "$ROOT/Resources/AppIcon.icon" --compile "$APP/Contents/Resources" --app-icon AppIcon \
+    --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$PARTIAL" \
+    --errors --output-format human-readable-text >/dev/null
+rm -f "$PARTIAL"
+[[ -s "$APP/Contents/Resources/Assets.car" ]] || { echo "the icon was not built"; exit 1; }
+
 # The interface's resources: the glass lens shader, compiled here rather than
 # taken from SwiftPM. Xcode 27's build system compiles the package's .metal files
 # into a library; Xcode 26's copies the source across uncompiled, and an app built
@@ -86,6 +90,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
 </dict>
 </plist>
 PLIST
