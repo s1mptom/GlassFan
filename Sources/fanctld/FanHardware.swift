@@ -183,7 +183,11 @@ final class FanHardware {
         // Really refused. Is there a key that asks the thermal manager to let go, and
         // has it not already been tried in vain?
         owned.remove(index)
-        guard hasTestKey, !unlockTimedOut else { throw failure }
+        guard hasTestKey, !unlockTimedOut else {
+            // The key was left up for this fan alone, if the other one timed out.
+            if owned.isEmpty { releaseTestKey() }
+            throw failure
+        }
         let deadline = unlockDeadline ?? now().addingTimeInterval(Self.unlockTimeout)
         if unlockDeadline == nil {
             try? smc.write("Ftst", value: 1)
@@ -217,9 +221,8 @@ final class FanHardware {
     /// up yet and the cost of giving up early is a feature that works on a fast day.
     private static let unlockTimeout: TimeInterval = 45
     private var unlockDeadline: Date?
-    /// The deadline passed with nothing to show for it. Cleared when a fan is released,
-    /// which a change of settings and a wake both do, and not on every tick: that would
-    /// be the endless wait again.
+    /// The deadline passed with nothing to show for it. Cleared when a fan goes to
+    /// System and on a wake, and not on every tick: that would be the endless wait again.
     private var unlockTimedOut = false
     /// Waiting for the thermal manager to let go. What separates "cannot" from
     /// "not yet", and the interface needs the difference more than the log does.
@@ -247,7 +250,7 @@ final class FanHardware {
         unlockDeadline = nil
         guard hasTestKey, raisedTestKey else { return }
         raisedTestKey = false
-        guard (smc.read("Ftst")?.value ?? 0) != 0 else { return }
+        // Whatever it reads: raised a moment ago, it may still show the old 0.
         if !smc.writeAndVerify("Ftst", value: 0) {
             Log.error("Ftst is still raised: the Mac's own thermal management is off")
         }
@@ -288,7 +291,9 @@ final class FanHardware {
         ignoredWrites[index] = nil
         unlockTimedOut = false
         let pending = lateModes.removeValue(forKey: index) != nil
-        guard manualModeHeld(index) else {
+        // A mode that cannot be read counts as held: struck off unchecked, the fan would
+        // stay at its last target, a stop included, with nobody looking after it.
+        guard (rawMode(index) ?? 1) == 1 else {
             // Nothing to check a write against. It is still made: a mode asked for a
             // moment ago may be about to land, and this lands after it. In case it
             // does not, the fan stays on the list for one more look on the next tick.

@@ -812,7 +812,17 @@ if CommandLine.arguments.contains("--selftest") {
         var peak = baseline
         var held = 0
         var failure: Error?
-        while held < 8 {
+        // Ctrl-C ends the loop, not the process: with the key raised, that would leave
+        // the Mac's own cooling switched off.
+        let stop = ManagedAtomicFlag()
+        for sig in [SIGINT, SIGTERM, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: minimumTestSignalQueue)
+            source.setEventHandler { stop.raise() }
+            source.resume()
+            minimumTestSignals.append(source)
+        }
+        while held < 8, !stop.isRaised {
             do {
                 try hardware.setTarget(fan.index, rpm: target)
                 held += 1
@@ -823,14 +833,15 @@ if CommandLine.arguments.contains("--selftest") {
             Thread.sleep(forTimeInterval: 1)
             let now = hardware.actualRPM(fan.index) ?? 0
             peak = max(peak, now)
-            print(String(format: "  %.0f rpm, mode %.0f", now, hardware.rawMode(fan.index) ?? -1))
+            print(String(format: "  %.0f rpm, mode %.0f", now, hardware.rawMode(fan.index) ?? -1)
+                + (hardware.isAcquiring ? " - waiting for the system to let go of it, up to 45 s" : ""))
             fflush(stdout)
         }
 
         // Before anything can end this: a refusal may have left `Ftst` raised.
         print("released back to system: \(hardware.releaseAll())")
-        if held < 8, let failure {
-            print("selftest failed: \(failure)")
+        if held < 8 {
+            print("selftest failed: \(stop.isRaised ? "interrupted" : failure.map { "\($0)" } ?? "")")
             exit(1)
         }
 

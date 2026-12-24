@@ -4,7 +4,7 @@ import FanKit
 /// Unix-socket server speaking newline-delimited JSON.
 ///
 /// Deliberately boring: one accept thread, one reader thread per client. A client that
-/// stalls or dies costs the control loop two seconds at most, and loses only itself.
+/// stalls or dies costs the control loop about two seconds, and loses only itself.
 final class SocketServer {
     private let path: String
     private var listenFD: Int32 = -1
@@ -123,10 +123,14 @@ final class SocketServer {
     private func transmit(_ data: Data, to fd: Int32) {
         data.withUnsafeBytes { raw in
             var offset = 0
+            // The socket's own timeout is satisfied by any progress at all, so a slow
+            // reader is timed over the whole message, sent in pieces to have a look between.
+            let deadline = DispatchTime.now() + 2
             while offset < raw.count {
-                let sent = Darwin.send(fd, raw.baseAddress!.advanced(by: offset), raw.count - offset, 0)
-                if sent <= 0 {
-                    if errno == EINTR { continue }
+                let sent = Darwin.send(fd, raw.baseAddress!.advanced(by: offset),
+                                       min(raw.count - offset, 4096), 0)
+                if sent <= 0 || DispatchTime.now() > deadline {
+                    if sent < 0, errno == EINTR { continue }
                     // The reader wakes up to this and closes it. Closed here as well,
                     // the second close could hit a descriptor already given out again.
                     shutdown(fd, SHUT_RDWR)

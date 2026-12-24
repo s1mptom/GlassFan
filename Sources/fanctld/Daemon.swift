@@ -74,7 +74,11 @@ final class Daemon {
         // Nothing here is this Mac's answer if its sensors cannot be read, and a config
         // fitted to that answer would be saved without a single fan in it. launchd
         // starts the daemon again, and the next try may find them.
-        guard !temperatureKeys.isEmpty else { throw SMCDevice.Failure.unreadable }
+        guard !temperatureKeys.isEmpty else {
+            // It never gets to `run`, where what a killed run left forced is cleared.
+            if ownership.claim() { _ = hardware.clearForeignForcedState() }
+            throw SMCDevice.Failure.unreadable
+        }
         // A charted list none of whose sensors exist here - a fresh install on a
         // chip that names its sensors differently, or a config carried over from
         // another Mac - gets this machine's own. So does the untouched default when a
@@ -299,9 +303,15 @@ final class Daemon {
     private func tick() {
         stateLock.lock()
         let sinceLastTick = Date().timeIntervalSince(lastTick)
+        let pause = LoopHealth.classify(wallAge: sinceLastTick,
+                                        awakeAge: Self.awakeSeconds() - lastTickAwake,
+                                        limit: max(10, config.pollInterval * 10))
         lastTick = Date()
         lastTickAwake = Self.awakeSeconds()
         stateLock.unlock()
+        // The watchdog does this as well, but this loop is the first awake four times out
+        // of five, and leaves it nothing to see.
+        if case .slept(let seconds) = pause { handBackAfterSleep(seconds) }
 
         enter("reading sensors")
         defer { enter(Self.betweenTicks) }
@@ -503,6 +513,13 @@ final class Daemon {
 
     // MARK: Safety
 
+    /// Not a fault. The fans are still handed back: while the Mac slept the system had
+    /// them, and control is taken afresh rather than on ownership from before the sleep.
+    private func handBackAfterSleep(_ seconds: TimeInterval) {
+        Log.info("woke after \(Int(seconds))s asleep - fans back to the system until the next reading")
+        hardware.releaseAll()
+    }
+
     /// If the control loop stops ticking, the fans must not stay pinned where we left them.
     private func startWatchdog() {
         let watchdog = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "glassfan.watchdog"))
@@ -519,11 +536,7 @@ final class Daemon {
             case .ticking:
                 break
             case .slept(let seconds):
-                // Not a fault. The fans are still handed back: while the Mac slept
-                // the system had them, and the next tick takes control afresh
-                // rather than trusting ownership from before the sleep.
-                Log.info("woke after \(Int(seconds))s asleep - fans back to the system until the next reading")
-                self.hardware.releaseAll()
+                self.handBackAfterSleep(seconds)
                 self.stateLock.lock()
                 self.lastTick = Date()
                 self.lastTickAwake = Self.awakeSeconds()

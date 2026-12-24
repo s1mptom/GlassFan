@@ -13,13 +13,15 @@ private final class FakeSMC: FanSMC {
         case guarded(letsGoAfter: Double)
     }
 
-    let habit: Habit
+    var habit: Habit
     /// Late, and by how much.
     var lag = 0.1
     /// Late, and a write of the value already showing is dropped instead of queued.
     var dropsUnchanged = false
     /// Late, and no target is taken before this.
     var ignoresTargetsUntil = 0.0
+    /// Nothing is answered before this.
+    var silentUntil = 0.0
 
     var time = 0.0
     private var values: [String: Double]
@@ -45,7 +47,15 @@ private final class FakeSMC: FanSMC {
 
     subscript(key: String) -> Double? { read(key)?.value }
 
+    /// What a sleep does: the firmware has the fans again, and starts over with `Ftst`.
+    func takeBack(letsGoAfter: Double) {
+        habit = .guarded(letsGoAfter: letsGoAfter)
+        for fan in 0..<2 { values["F\(fan)Md"] = 3 }
+        if values["Ftst"] == 1 { testKeyUpSince = time }
+    }
+
     func read(_ key: String) -> (value: Double, type: String)? {
+        guard time >= silentUntil else { return nil }
         for write in queue where write.due <= time { values[write.key] = write.value }
         queue.removeAll { $0.due <= time }
         return values[key].map { ($0, "flt ") }
@@ -87,6 +97,7 @@ private final class FakeSMC: FanSMC {
 private final class Machine {
     let smc: FakeSMC
     let hardware: FanHardware
+    var interval = 1.0
 
     init(_ habit: FakeSMC.Habit, testKey: Bool = false) {
         let smc = FakeSMC(habit, testKey: testKey)
@@ -94,11 +105,11 @@ private final class Machine {
         hardware = FanHardware(smc: smc, now: { Date(timeIntervalSinceReferenceDate: smc.time) })
     }
 
-    /// One second of the loop: a target for a fan that is driven, a release for one on
+    /// One turn of the loop: a target for a fan that is driven, a release for one on
     /// System. Returns the fans whose turn failed.
     @discardableResult
     func tick(_ targets: Double?...) -> [Int] {
-        defer { smc.time += 1 }
+        defer { smc.time += interval }
         return targets.indices.filter { fan in
             do {
                 if let target = targets[fan] {
@@ -227,5 +238,53 @@ struct FanHardwareTests {
         mac.tick(nil, nil)
         mac.tick(2000, nil)
         #expect(mac.smc.testKeyRaised == 2)
+    }
+
+    @Test("asleep past the deadline: handed back on the wake, the fans are taken again")
+    func sleepWhileAcquiring() {
+        let mac = Machine(.guarded(letsGoAfter: 8))
+        for _ in 0..<3 { mac.tick(2000, 2000) }
+        mac.smc.time += 3600
+        mac.smc.takeBack(letsGoAfter: 8)
+        mac.hardware.releaseAll()
+        for _ in 0..<9 { mac.tick(2000, 2000) }
+        #expect(mac.tick(2000, 2000).isEmpty)
+        #expect(mac.hardware.isOwned(0) && mac.hardware.isOwned(1))
+    }
+
+    @Test("an SMC that does not answer for a moment, just as the fans are handed back")
+    func silentAtRelease() {
+        for mac in [Machine(.late), Machine(.guarded(letsGoAfter: 0))] {
+            for _ in 0..<3 { mac.tick(0, 2000) }
+            mac.smc.silentUntil = mac.smc.time + 0.05
+            mac.hardware.releaseAll()
+            mac.smc.time += 1
+            #expect(mac.isHandedBack)
+        }
+    }
+
+    @Test("leaving before the raised key shows")
+    func quitAsTheKeyGoesUp() {
+        let mac = Machine(.late, testKey: true)
+        mac.smc.lag = 1.5
+        mac.tick(2000, nil)
+        mac.tick(2000, nil)
+        mac.smc.time = 1.05
+        #expect(mac.smc.testKeyRaised == 1 && mac.smc["Ftst"] == 0)
+        mac.hardware.close()
+        mac.smc.time += 3
+        #expect(mac.isHandedBack)
+    }
+
+    @Test("the key left up for the other fan goes down when that one is lost too")
+    func keyGoesDownWithTheLastFan() {
+        let mac = Machine(.guarded(letsGoAfter: 8))
+        mac.interval = 10
+        for _ in 0..<7 { mac.tick(2000, nil) }
+        mac.tick(2000, 2000)
+        #expect(mac.hardware.isOwned(0) && mac.hardware.isOwned(1))
+        mac.smc.takeBack(letsGoAfter: .infinity)
+        for _ in 0..<30 { mac.tick(2000, 2000) }
+        #expect(mac.isHandedBack && !mac.hardware.isAcquiring)
     }
 }
