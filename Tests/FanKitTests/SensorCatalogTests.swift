@@ -46,7 +46,8 @@ struct SensorCatalogTests {
 
     @Test("outside the M1 family, core keys keep generic names")
     func otherFamilies() {
-        let other = SensorCatalog.info(for: "Tp02", family: .other)
+        // Asked without the shared layout: other tests, in the same process on Xcode 26, fill it.
+        let other = SensorCatalog.info(for: "Tp02", family: .other, layout: [])
         #expect(!other.essential)
         #expect(other.group == .cpu)
         #expect(other.name != info("Tp02").name)

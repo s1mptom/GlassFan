@@ -188,13 +188,24 @@ public enum SensorCatalog {
         cacheLock.unlock()
         if let hit { return hit }
 
-        let value = table(for: family)[key]
-            ?? { let group = groupByPrefix(key); return SensorInfo(key: key, group: group, name: generatedName(for: key, group: group)) }()
+        let value = describe(key, by: table(for: family))
 
         cacheLock.lock()
         cache[family, default: [:]][key] = value
         cacheLock.unlock()
         return value
+    }
+
+    /// The answer on a machine that reports `layout`, whatever this process has been told
+    /// about its own.
+    static func info(for key: String, family: ChipFamily, layout: [SensorReading]) -> SensorInfo {
+        describe(key, by: buildTable(for: family, layout: layout, engines: [:]))
+    }
+
+    private static func describe(_ key: String, by table: [String: SensorInfo]) -> SensorInfo {
+        if let named = table[key] { return named }
+        let group = groupByPrefix(key)
+        return SensorInfo(key: key, group: group, name: generatedName(for: key, group: group))
     }
 
     // MARK: Tables
@@ -212,13 +223,20 @@ public enum SensorCatalog {
         tablesLock.lock()
         defer { tablesLock.unlock() }
         if let built = tables[family] { return built }
+        let table = buildTable(for: family, layout: layout, engines: engineByKey)
+        tables[family] = table
+        return table
+    }
+
+    private static func buildTable(for family: ChipFamily, layout: [SensorReading],
+                                   engines: [String: Engine]) -> [String: SensorInfo] {
         // Precedence, and with it the order of the list. The family's table first: a
         // name measured on the part beats one inferred from where its key sits. Then
         // the parts the layout can actually identify, so a core reads as a core and
         // leads its group. Then the keys every chip shares - sourced names, which
         // must not be displaced by a numbered run. The layout's leftovers last:
         // structure without a claim, and the only thing weaker than a shared key.
-        let parts = discovered(layout, engines: engineByKey)
+        let parts = discovered(layout, engines: engines)
         let entries = familyTable(family) + parts.named + common() + parts.numbered
         var table: [String: SensorInfo] = [:]
         for (index, entry) in entries.enumerated() where table[entry.key] == nil {
@@ -226,7 +244,6 @@ public enum SensorCatalog {
                                           name: L10n.t(entry.ru, entry.en),
                                           essential: entry.essential, order: index)
         }
-        tables[family] = table
         return table
     }
 
