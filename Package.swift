@@ -36,6 +36,11 @@ let package = Package(
 
         .testTarget(name: "FanKitTests", dependencies: ["FanKit"]),
 
+        // The daemon's own code, against an SMC that is not there. Testing an executable
+        // needs nothing special: only its main.swift stays unreachable.
+        .testTarget(name: "FanctldTests", dependencies: ["fanctld"],
+                    swiftSettings: [.swiftLanguageMode(.v5)]),
+
         .testTarget(name: "GlassFanUITests", dependencies: ["GlassFanUI"],
                     swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

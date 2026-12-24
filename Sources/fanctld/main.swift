@@ -806,20 +806,33 @@ if CommandLine.arguments.contains("--selftest") {
         let target = min(max(baseline + 800, fan.limits.minRPM + 500), fan.limits.maxRPM)
         print(String(format: "fan %d at %.0f rpm, asking for %.0f rpm", fan.index, baseline, target))
 
-        try hardware.setTarget(fan.index, rpm: target)
-        print("forced mode engaged, raw mode key = \(hardware.rawMode(fan.index) ?? -1)")
-
+        // Asked for once a second, as the control loop does it: manual mode shows a
+        // moment after it was written, and from the M3 on the thermal manager has to
+        // let go first. Eight seconds with the fan, however long that takes to get.
         var peak = baseline
-        for second in 1...8 {
+        var held = 0
+        var failure: Error?
+        while held < 8 {
+            do {
+                try hardware.setTarget(fan.index, rpm: target)
+                held += 1
+            } catch {
+                failure = error
+                guard hardware.isAcquiring else { break }
+            }
             Thread.sleep(forTimeInterval: 1)
             let now = hardware.actualRPM(fan.index) ?? 0
             peak = max(peak, now)
-            print(String(format: "  t+%ds  %.0f rpm", second, now))
+            print(String(format: "  %.0f rpm, mode %.0f", now, hardware.rawMode(fan.index) ?? -1))
+            fflush(stdout)
         }
 
-        try hardware.release(fan.index)
-        let releasedOK = !hardware.isOwned(fan.index)
-        print("released back to system: \(releasedOK)")
+        // Before anything can end this: a refusal may have left `Ftst` raised.
+        print("released back to system: \(hardware.releaseAll())")
+        if held < 8, let failure {
+            print("selftest failed: \(failure)")
+            exit(1)
+        }
 
         let moved = peak - baseline
         if moved > 200 {

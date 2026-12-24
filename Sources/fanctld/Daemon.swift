@@ -3,7 +3,7 @@ import FanKit
 
 /// Owns the control loop: read sensors, decide, write fans, publish.
 final class Daemon {
-    static let version = "0.1.15"
+    static let version = "0.1.16"
     /// Overridable so the daemon can be run from a build directory during development,
     /// where /var/run is not writable and fan writes are expected to fail.
     static var socketPath = ProcessInfo.processInfo.environment["GLASSFAN_SOCKET"]
@@ -324,7 +324,8 @@ final class Daemon {
             do {
                 if let target {
                     try hardware.setTarget(fan.index, rpm: target)
-                    applied = true
+                    // Not simply true: on the way out nothing is taken any more.
+                    applied = hardware.isOwned(fan.index)
                 } else if ownsTheFans {
                     try hardware.release(fan.index)
                 }
@@ -511,7 +512,7 @@ final class Daemon {
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
                 Log.info("signal \(sig): releasing fans and exiting")
-                self?.hardware.releaseAll()
+                self?.hardware.close()
                 // An update or a restart arrives here; the chart survives it.
                 self?.saveHistory()
                 self?.server.stop()

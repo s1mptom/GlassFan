@@ -352,7 +352,9 @@ later does not touch the engine.
 - **Settings → Release all fans** hands everything back at once.
 - Manual control on M3 and later goes through `Ftst`, and **`Ftst` raised is the Mac's
   own thermal management switched off**. It is treated as borrowed, never taken: raised
-  only while a fan is actually being held, dropped the moment none is, and dropped again
+  only while a fan is being taken or held, dropped the moment none is, dropped if the
+  thermal manager has not let go in 45 seconds — and then not raised again until a fan is
+  released, by a change of its mode or by the Mac waking — and dropped again
   on release, on quit, on a signal, by the watchdog, and at the next startup for whatever
   was killed before it could. `sudo fanctld --clear-lock` hands it back without needing
   the daemon that took it to still exist.
@@ -417,6 +419,9 @@ Checked on a MacBook Pro 18,2 (M1 Max) on macOS 26/27, not assumed:
 - 2 fans, `F0*`/`F1*`, reporting 1499–5348 and 1499–5776 rpm.
 - The 1499 rpm minimum is advice. Asked for less, the fans settle and hold steady
   around 1200 rpm with no stalls; asked for 0, they stop.
+- It has no `Ftst` key and needs none: a plain manual-mode write takes a fan. It lands
+  on the SMC's next pass, as targets do, so read straight after it still shows the old
+  mode.
 - SMC reads work unprivileged; writes return `kIOReturnNotPrivileged` without root.
 - 2251 SMC keys, 223 of them usable temperatures.
 - `flt` is a little-endian IEEE float; `ioft` is 64-bit little-endian fixed point with
@@ -434,7 +439,7 @@ the machine itself.
 ## Development
 
 ```sh
-swift test                                   # FanKit and interface logic, no hardware
+swift test                                   # FanKit, daemon and interface logic, no hardware
 ./.build/debug/fanctld --probe               # read-only hardware dump, no root
 ./.build/debug/fanctld --dump-sensors        # every temperature key with its name
 ./.build/debug/fanctld --learn 600           # which engine each sensor answers to

@@ -104,7 +104,8 @@ final class SMCDevice {
     /// Retries rather than a fixed sleep: on the ordinary path the first read is right
     /// and this costs nothing.
     @discardableResult
-    func writeAndVerify(_ key: String, value: Double, attempts: Int = 20) -> Bool {
+    func writeAndVerify(_ key: String, value: Double) -> Bool {
+        let attempts = 20
         for attempt in 0..<attempts {
             try? write(key, value: value)
             if let back = read(key)?.value, abs(back - value) <= 0.5 { return true }
