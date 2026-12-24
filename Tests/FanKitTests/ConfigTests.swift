@@ -32,6 +32,34 @@ struct ConfigTests {
         let cfg = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
         #expect(cfg.pollInterval == 0.25)
     }
+
+    @Test("a config with no profile, or one from a later version, is on the normal one")
+    func toleratesProfiles() throws {
+        for profile in ["", #","profile":"turbo""#] {
+            let json = #"{"fans":[],"emergencyTemp":90,"pollInterval":1"# + profile + "}"
+            let cfg = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+            #expect(cfg.profile == .normal)
+            #expect(cfg.emergencyTemp == 90)
+        }
+    }
+
+    @Test("settings copied to another fan keep their temperatures and scale their speeds")
+    func adapts() {
+        let from = FanLimits(minRPM: 1499, maxRPM: 5000), to = FanLimits(minRPM: 1499, maxRPM: 6000)
+        let settings = FanSettings(id: 0, mode: .curve, fixedRPM: 2000, sensorKeys: ["Ts0P"],
+                                   curve: FanCurve(points: [CurvePoint(temperature: 32, rpm: 0),
+                                                            CurvePoint(temperature: 40, rpm: 5000)]),
+                                   hysteresis: 3, smoothing: 0.8)
+        let copy = settings.adapted(to: 1, from: from, to: to)
+        #expect(copy.id == 1 && copy.mode == .curve && copy.hysteresis == 3 && copy.smoothing == 0.8)
+        #expect(copy.fixedRPM == 2400)
+        #expect(copy.curves[0].sensorKeys == ["Ts0P"])
+        #expect(copy.curves[0].curve.points == [CurvePoint(temperature: 32, rpm: 0),
+                                                CurvePoint(temperature: 40, rpm: 6000)])
+        var config = AppConfig.default(fanCount: 2)
+        config.set(copy)
+        #expect(config.fans.count == 2 && config.fans[1] == copy)
+    }
 }
 
 @Suite("Sensor names")

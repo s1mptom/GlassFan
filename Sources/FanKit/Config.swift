@@ -9,6 +9,22 @@ public enum FanMode: String, Codable, Sendable, CaseIterable {
     case curve
 }
 
+/// How hard every fan follows its curves: one choice over all of them, for when the
+/// curves are right and the evening is quiet, or the lap is hot.
+public enum FanProfile: String, Codable, Sendable, CaseIterable {
+    case quiet, normal, cold
+
+    /// What a curve's speeds are multiplied by. A share, not a shift in degrees: a palm
+    /// rest's curve spans ten degrees and a CPU's thirty, and a stop stays a stop.
+    public var share: Double {
+        switch self {
+        case .quiet:  0.7
+        case .normal: 1
+        case .cold:   1.35
+        }
+    }
+}
+
 /// The rpm range the SMC itself reports for a fan. The maximum is enforced; the
 /// minimum is what the SMC recommends - see `clamp`.
 public struct FanLimits: Codable, Equatable, Sendable {
@@ -56,6 +72,7 @@ public struct CurveRule: Codable, Equatable, Sendable {
 
 public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
     public static let maxCurves = 3
+    public static let defaultSmoothing = 0.9
 
     public var id: Int
     public var mode: FanMode
@@ -66,7 +83,8 @@ public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
     }
     /// How far the temperature must fall before the target follows it down, in degrees.
     public var hysteresis: Double
-    /// 0 applies the demand at once; values towards 1 ease into it.
+    /// 0 applies the demand at once; values towards 1 ease into it, and out of it over
+    /// three times as long.
     public var smoothing: Double
 
     /// Every sensor any of the curves reads, each once, in the order first met.
@@ -91,6 +109,21 @@ public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
         self.init(id: id, mode: mode, fixedRPM: fixedRPM,
                   curves: [CurveRule(sensorKeys: sensorKeys, curve: curve)],
                   hysteresis: hysteresis, smoothing: smoothing)
+    }
+
+    /// The same settings for another fan, its speeds in proportion to what each can do:
+    /// two fans in one Mac rarely share a maximum.
+    public func adapted(to id: Int, from: FanLimits, to: FanLimits) -> FanSettings {
+        let share = to.maxRPM / max(from.maxRPM, 1)
+        var copy = self
+        copy.id = id
+        copy.fixedRPM = (fixedRPM * share).rounded()
+        copy.curves = curves.map { rule in
+            CurveRule(sensorKeys: rule.sensorKeys, curve: FanCurve(points: rule.curve.points.map {
+                CurvePoint(temperature: $0.temperature, rpm: ($0.rpm * share).rounded())
+            }))
+        }
+        return copy
     }
 
     private static func normalised(_ curves: [CurveRule]) -> [CurveRule] {
@@ -142,16 +175,27 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var pollInterval: Double
     /// Sensors the daemon records history for, beyond those assigned to fans.
     public var trackedSensors: [String]
+    public var profile: FanProfile
 
     public static let emergencyRange: ClosedRange<Double> = 60...105
     public static let pollRange: ClosedRange<Double> = 0.25...10
 
     public init(fans: [FanSettings], emergencyTemp: Double, pollInterval: Double,
-                trackedSensors: [String] = []) {
+                trackedSensors: [String] = [], profile: FanProfile = .normal) {
         self.fans = fans
         self.emergencyTemp = emergencyTemp.clamped(to: Self.emergencyRange)
         self.pollInterval = pollInterval.clamped(to: Self.pollRange)
         self.trackedSensors = trackedSensors
+        self.profile = profile
+    }
+
+    /// Replaces the settings of the fan they are for, or adds them.
+    public mutating func set(_ settings: FanSettings) {
+        if let index = fans.firstIndex(where: { $0.id == settings.id }) {
+            fans[index] = settings
+        } else {
+            fans.append(settings)
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,7 +204,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
             fans: try c.decodeIfPresent([FanSettings].self, forKey: .fans) ?? [],
             emergencyTemp: try c.decodeIfPresent(Double.self, forKey: .emergencyTemp) ?? 95,
             pollInterval: try c.decodeIfPresent(Double.self, forKey: .pollInterval) ?? 1,
-            trackedSensors: try c.decodeIfPresent([String].self, forKey: .trackedSensors) ?? []
+            trackedSensors: try c.decodeIfPresent([String].self, forKey: .trackedSensors) ?? [],
+            // A profile from a later version must not cost the user the whole config.
+            profile: (try? c.decodeIfPresent(FanProfile.self, forKey: .profile)) ?? .normal
         )
     }
 
@@ -168,7 +214,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         AppConfig(
             fans: (0..<fanCount).map {
                 FanSettings(id: $0, mode: .auto, fixedRPM: 2000, sensorKeys: [],
-                            curve: FanCurve(points: []), hysteresis: 2, smoothing: 0.3)
+                            curve: FanCurve(points: []), hysteresis: 2, smoothing: FanSettings.defaultSmoothing)
             },
             emergencyTemp: 95,
             pollInterval: 1,

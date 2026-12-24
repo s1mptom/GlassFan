@@ -101,10 +101,10 @@ final class SocketServer {
     }
 
     func broadcast(_ message: DaemonMessage) {
-        guard let data = try? NDJSONEncoder.encode(message) else { return }
         lock.lock()
         let targets = clients
         lock.unlock()
+        guard !targets.isEmpty, let data = try? NDJSONEncoder.encode(message) else { return }
         for fd in targets { transmit(data, to: fd) }
     }
 

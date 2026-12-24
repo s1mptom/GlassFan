@@ -116,6 +116,55 @@ struct ControllerTests {
         #expect(c.update(temperatures: ["TCMz": 80], emergencyTemp: 95) == 4125)
     }
 
+    @Test("a fan slows down three times as gently as it speeds up")
+    func fallsSlowerThanItRises() {
+        var s = makeSettings()
+        s.smoothing = 0.512   // 0.8 cubed: a rise keeps 0.512 of the gap a tick, a fall 0.8
+        s.hysteresis = 0
+        var c = FanController(settings: s, limits: limits)
+        _ = c.update(temperatures: ["TCMz": 80], emergencyTemp: 95)
+        let falling = c.update(temperatures: ["TCMz": 40], emergencyTemp: 95)!
+        #expect(abs(falling - (5000 - 3500 * 0.2)) < 0.001)
+        let rising = c.update(temperatures: ["TCMz": 80], emergencyTemp: 95)!
+        #expect(abs(rising - (falling + (5000 - falling) * 0.488)) < 0.001)
+    }
+
+    @Test("a stopped fan sits out a passing spike, and starts when the heat stays")
+    func spikesDoNotStart() {
+        var s = makeSettings()
+        s.smoothing = 0.9
+        s.curves[0].curve = FanCurve(points: [CurvePoint(temperature: 60, rpm: 0),
+                                              CurvePoint(temperature: 85, rpm: 5000)])
+        var c = FanController(settings: s, limits: limits)
+        #expect(c.update(temperatures: ["TCMz": 50], emergencyTemp: 95) == 0)
+        // Two seconds at 70 asks for 2000 rpm, and is gone again.
+        #expect(c.update(temperatures: ["TCMz": 70], emergencyTemp: 95) == 0)
+        #expect(c.update(temperatures: ["TCMz": 70], emergencyTemp: 95) == 0)
+        for _ in 0..<5 { #expect(c.update(temperatures: ["TCMz": 50], emergencyTemp: 95) == 0) }
+        // Heat that stays gets its fan, a demand under the fan's own floor included.
+        for temp in [70.0, 61] {
+            c.reset()
+            _ = c.update(temperatures: ["TCMz": 50], emergencyTemp: 95)
+            let speeds = (0..<30).map { _ in c.update(temperatures: ["TCMz": temp], emergencyTemp: 95)! }
+            #expect(speeds.first == 0)
+            #expect(speeds.last! > 0)
+            #expect(speeds == speeds.sorted())   // once started, it does not stop and start
+        }
+    }
+
+    @Test("a profile scales the curve's speeds, stops at the maximum, and leaves a stop and the emergency alone")
+    func profiles() {
+        var s = makeSettings()
+        s.curves[0].curve = FanCurve(points: [CurvePoint(temperature: 40, rpm: 0),
+                                              CurvePoint(temperature: 80, rpm: 5000)])
+        var c = FanController(settings: s, limits: limits)
+        #expect(c.update(temperatures: ["TCMz": 60], emergencyTemp: 95, profile: .quiet) == 1750)
+        #expect(c.update(temperatures: ["TCMz": 60], emergencyTemp: 95) == 2500)
+        #expect(c.update(temperatures: ["TCMz": 80], emergencyTemp: 95, profile: .cold) == 5348)
+        #expect(c.update(temperatures: ["TCMz": 30], emergencyTemp: 95, profile: .cold) == 0)
+        #expect(c.update(temperatures: ["TCMz": 96], emergencyTemp: 95, profile: .quiet) == 5348)
+    }
+
     @Test("emergency bypasses smoothing entirely")
     func emergencyBypassesSmoothing() {
         var s = makeSettings()

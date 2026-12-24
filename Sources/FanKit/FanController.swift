@@ -18,8 +18,10 @@ public struct FanController {
     /// Per curve: the temperature that produced the demand it is holding, for hysteresis.
     /// Per curve because a cooling group must not drag another group's hold down with it.
     private var heldTemps: [Int: Double] = [:]
-    /// Last target handed out, for smoothing.
+    /// Last target handed out, and the eased demand behind it: the two part while a
+    /// stopped fan waits to see whether the heat stays.
     private var lastTarget: Double?
+    private var eased: Double?
 
     public private(set) var lastDrivingTemp: Double?
     /// Which curve set the last target, while following curves.
@@ -35,16 +37,19 @@ public struct FanController {
         heldTemps = [:]
         lastDrivingCurve = nil
         lastTarget = nil
+        eased = nil
         isEmergency = false
     }
 
-    public mutating func update(temperatures: [String: Double], emergencyTemp: Double) -> Double? {
+    public mutating func update(temperatures: [String: Double], emergencyTemp: Double,
+                                profile: FanProfile = .normal) -> Double? {
         isEmergency = false
 
         switch settings.mode {
         case .auto:
             heldTemps = [:]
             lastTarget = nil
+            eased = nil
             lastDrivingTemp = assignedMax(temperatures)
             lastDrivingCurve = nil
             return nil
@@ -54,6 +59,7 @@ public struct FanController {
             lastDrivingCurve = nil
             let target = limits.clamp(settings.fixedRPM)
             lastTarget = target
+            eased = target
             return target
 
         case .curve:
@@ -62,6 +68,7 @@ public struct FanController {
                 // Nothing to steer by - safer to let the system have the fan back.
                 heldTemps = [:]
                 lastTarget = nil
+                eased = nil
                 lastDrivingTemp = nil
                 lastDrivingCurve = nil
                 return nil
@@ -74,6 +81,7 @@ public struct FanController {
                 lastDrivingCurve = index
                 lastDrivingTemp = hottestAnywhere
                 lastTarget = limits.maxRPM
+                eased = limits.maxRPM
                 return limits.maxRPM
             }
 
@@ -89,6 +97,7 @@ public struct FanController {
             guard let winner else {
                 heldTemps = [:]
                 lastTarget = nil
+                eased = nil
                 lastDrivingTemp = nil
                 lastDrivingCurve = nil
                 return nil
@@ -96,7 +105,7 @@ public struct FanController {
             lastDrivingCurve = winner.index
             lastDrivingTemp = temps[winner.index]
 
-            let target = applySmoothing(to: limits.clamp(winner.demand))
+            let target = applySmoothing(to: limits.clamp(winner.demand * profile.share))
             lastTarget = target
             return target
         }
@@ -123,16 +132,28 @@ public struct FanController {
         return held
     }
 
-    private func applySmoothing(to demand: Double) -> Double {
-        guard settings.smoothing > 0, let previous = lastTarget else { return demand }
-        let eased = previous + (demand - previous) * (1 - settings.smoothing)
+    /// Eases into the demand: a rise at the pace set, a fall over three times as long. A
+    /// busy core jumps ten degrees and back within seconds, and a fan that follows it
+    /// both ways is heard; one that is slow to let go rides over the dips, and cools
+    /// slightly better for it.
+    private mutating func applySmoothing(to demand: Double) -> Double {
+        guard settings.smoothing > 0, let previous = eased else {
+            eased = demand
+            return demand
+        }
+        let kept = demand < previous ? pow(settings.smoothing, 1.0 / 3) : settings.smoothing
+        var next = previous + (demand - previous) * (1 - kept)
         // Easing only ever approaches. For a speed that does not matter; for a stop it
         // does: a target of 1e-23 rpm is not zero, the SMC runs a fan at its floor for
         // any target above zero, and a fan whose curve said stop kept turning.
-        if abs(eased - demand) < 1 { return demand }
+        if abs(next - demand) < 1 { next = demand }
         // And under the fan's minimum a smaller target does not slow it - it sits at its
         // floor - so on the way down to a stop, once below the minimum, stop.
-        if demand == 0, eased < limits.minRPM { return 0 }
-        return eased
+        if demand == 0, next < limits.minRPM { next = 0 }
+        eased = next
+        // The same the other way: any target at all starts a stopped fan at its floor, so
+        // it waits until the eased demand has come most of the way. A spike never does.
+        if lastTarget == 0, next < 0.9 * min(demand, limits.minRPM) { return 0 }
+        return next
     }
 }

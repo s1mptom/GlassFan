@@ -3,7 +3,7 @@ import FanKit
 
 /// Owns the control loop: read sensors, decide, write fans, publish.
 final class Daemon {
-    static let version = "0.1.13"
+    static let version = "0.1.15"
     /// Overridable so the daemon can be run from a build directory during development,
     /// where /var/run is not writable and fan writes are expected to fail.
     static var socketPath = ProcessInfo.processInfo.environment["GLASSFAN_SOCKET"]
@@ -268,7 +268,7 @@ final class Daemon {
             let settings = config.fans.first { $0.id == fan.index }
                 ?? FanSettings(id: fan.index, mode: .auto, fixedRPM: fan.limits.minRPM,
                                sensorKeys: [], curve: FanCurve(points: []),
-                               hysteresis: 2, smoothing: 0.3)
+                               hysteresis: 2, smoothing: FanSettings.defaultSmoothing)
             if var existing = controllers[fan.index] {
                 existing.settings = settings
                 existing.limits = fan.limits
@@ -305,7 +305,8 @@ final class Daemon {
         var readings: [FanReading] = []
         for fan in hardware.fans {
             guard var controller = controllers[fan.index] else { continue }
-            let decided = controller.update(temperatures: temperatures, emergencyTemp: config.emergencyTemp)
+            let decided = controller.update(temperatures: temperatures, emergencyTemp: config.emergencyTemp,
+                                            profile: config.profile)
             controllers[fan.index] = controller
             // Suspended is not a mode, so the controller still runs and the chart
             // still has a driving temperature to show when the app comes back. It is
@@ -588,7 +589,7 @@ final class Daemon {
         for index in 0..<fanCount where !config.fans.contains(where: { $0.id == index }) {
             config.fans.append(FanSettings(id: index, mode: .auto, fixedRPM: 2000,
                                            sensorKeys: [], curve: FanCurve(points: []),
-                                           hysteresis: 2, smoothing: 0.3))
+                                           hysteresis: 2, smoothing: FanSettings.defaultSmoothing))
         }
         config.fans = config.fans.filter { $0.id < fanCount }.sorted { $0.id < $1.id }
         return config

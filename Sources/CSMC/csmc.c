@@ -1,5 +1,7 @@
 #include "include/csmc.h"
 #include <string.h>
+#include <stdbool.h>
+#include <os/lock.h>
 #include <IOKit/IOKitLib.h>
 
 typedef struct { char major, minor, build, reserved[1]; uint16_t release; } SMCVers;
@@ -46,7 +48,19 @@ static int call_smc(SMCKeyData *in, SMCKeyData *out) {
     return g_last_status == 0 ? SMC_OK : SMC_ERR_REJECTED;
 }
 
+// A key's size and type never change, and asking was half of every reading: two hundred
+// calls into the kernel a second. A key that shares its place with another is asked again.
+static struct { uint32_t key; SMCKeyInfo info; } g_infos[4096];
+static os_unfair_lock g_infos_lock = OS_UNFAIR_LOCK_INIT;
+
 static int key_info(uint32_t key, SMCKeyInfo *info) {
+    uint32_t place = (key * 2654435761u) >> 20;
+    os_unfair_lock_lock(&g_infos_lock);
+    bool known = g_infos[place].key == key;
+    if (known) *info = g_infos[place].info;
+    os_unfair_lock_unlock(&g_infos_lock);
+    if (known) return SMC_OK;
+
     SMCKeyData in, out;
     memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
     in.key = key; in.data8 = SMC_CMD_KEY_INFO;
@@ -54,6 +68,10 @@ static int key_info(uint32_t key, SMCKeyInfo *info) {
     if (r != SMC_OK) return r;
     if (out.keyInfo.dataSize == 0 || out.keyInfo.dataSize > 32) return SMC_ERR_SIZE;
     *info = out.keyInfo;
+    os_unfair_lock_lock(&g_infos_lock);
+    g_infos[place].key = key;
+    g_infos[place].info = out.keyInfo;
+    os_unfair_lock_unlock(&g_infos_lock);
     return SMC_OK;
 }
 
