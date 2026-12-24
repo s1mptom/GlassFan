@@ -28,6 +28,8 @@ final class DaemonInstaller {
     enum Job: Equatable { case install, update, reinstall, remove }
 
     private(set) var status: Status = .notInstalled
+    /// Kept past a failure, for `retry`.
+    @ObservationIgnored private var lastJob = Job.install
 
     /// Looked up straight away rather than on the window's first task: until then
     /// the status says "not installed", and a window that draws before that task
@@ -84,7 +86,13 @@ final class DaemonInstaller {
         run(script: "uninstall-daemon.sh", job: .remove, expecting: .notInstalled)
     }
 
+    /// The job that failed, again: a removal is not tried again by installing.
+    func retry() {
+        lastJob == .remove ? uninstall() : install()
+    }
+
     private func run(script name: String, job: Job, expecting success: Status) {
+        lastJob = job
         guard let url = Bundle.main.url(forResource: name, withExtension: nil) else {
             status = .failed(L10n.t("В приложении нет \(name)", "\(name) is missing from the app"))
             return

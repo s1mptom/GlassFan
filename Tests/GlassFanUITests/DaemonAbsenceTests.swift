@@ -29,4 +29,17 @@ struct DaemonAbsenceTests {
         #expect(DaemonAbsence.of(.notInstalled, quietFor: 3600) == .notInstalled)
         #expect(DaemonAbsence.of(.failed("no"), quietFor: 0) == .failed("no"))
     }
+
+    /// The tests' bundle has no scripts, so each job fails at once, naming its own.
+    @Test("a failed removal is tried again as a removal") @MainActor
+    func retry() throws {
+        try #require(Bundle.main.url(forResource: "uninstall-daemon.sh", withExtension: nil) == nil)
+        let installer = DaemonInstaller(previewing: .installed)
+        installer.uninstall()
+        let failure = installer.status
+        installer.retry()
+        #expect(installer.status == failure)
+        installer.install()
+        #expect(installer.status != failure)
+    }
 }

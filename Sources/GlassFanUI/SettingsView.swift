@@ -27,7 +27,8 @@ struct SettingsView: View {
                 row {
                     Group {
                         if let config = configBinding() {
-                            safety(config)
+                            // Nobody to take an edit: it would be shown, and lost.
+                            safety(config).disabled(!client.isConnected)
                         } else {
                             daemonMissing
                         }
@@ -60,7 +61,7 @@ struct SettingsView: View {
             HeldEdit(config.emergencyTemp) { threshold in
                 LabelledSlider(
                     title: L10n.t("Аварийный порог", "Emergency threshold"),
-                    valueText: Format.temperatureFine(threshold.wrappedValue),
+                    valueText: String(format: "%.0f °C", threshold.wrappedValue),
                     value: threshold,
                     range: AppConfig.emergencyRange,
                     step: 1,
@@ -72,7 +73,7 @@ struct SettingsView: View {
             HeldEdit(config.pollInterval) { interval in
                 LabelledSlider(
                     title: L10n.t("Интервал опроса", "Sampling interval"),
-                    valueText: String(format: L10n.t("%.2f с", "%.2f s"), interval.wrappedValue),
+                    valueText: String(format: L10n.t("%.2f с", "%.2f s"), locale: .current, interval.wrappedValue),
                     value: interval,
                     range: AppConfig.pollRange,
                     step: 0.25
@@ -82,10 +83,13 @@ struct SettingsView: View {
     }
 
     private var daemonMissing: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let isInstalled = installer.status == .installed || installer.status == .outdated
+        return VStack(alignment: .leading, spacing: 12) {
             SectionCaption(text: L10n.t("Безопасность", "Safety"))
-            Text(L10n.t("Настройки появятся, когда демон будет установлен.",
-                        "These appear once the daemon is installed."))
+            Text(isInstalled ? L10n.t("Настройки появятся, когда демон ответит.",
+                                      "These appear once the daemon answers.")
+                             : L10n.t("Настройки появятся, когда демон будет установлен.",
+                                      "These appear once the daemon is installed."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink.opacity(0.5))
         }
@@ -125,7 +129,8 @@ struct SettingsView: View {
             )
             LabelledSlider(
                 title: L10n.t("Тон", "Tone"),
-                valueText: window.tint == 0 ? L10n.t("ровно", "neutral") : String(format: "%+.0f %%", window.tint * 100),
+                valueText: window.tint == 0 ? L10n.t("ровно", "neutral") : String(format: "%+.0f %%", window.tint * 100)
+                    .replacingOccurrences(of: "-", with: "\u{2212}"),
                 value: $window.tint, range: GlassStyle.tintRange, step: nil,
                 footnote: L10n.t("Регулирует подложку окна. Карточки всегда прозрачные.",
                                  "Adjusts the window backing. The cards stay clear.")
@@ -218,30 +223,29 @@ struct SettingsView: View {
                 }
             case .failed(let message):
                 Text(message).font(.system(size: 12)).foregroundStyle(Palette.critical)
-                Button(L10n.t("Повторить", "Try again")) { installer.install() }
+                Button(L10n.t("Повторить", "Try again")) { installer.retry() }
                     .buttonStyle(.glassProminent)
             case .notInstalled:
-                Text(L10n.t("Не установлено. Без этого приложение только показывает температуры.",
-                            "Not installed. Without it the app only shows temperatures."))
+                Text(L10n.t("Не установлено. Без этого приложение не видит ни датчиков, ни вентиляторов.",
+                            "Not installed. Without it the app can see neither sensors nor fans."))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
                 Button(L10n.t("Установить", "Install")) { installer.install() }
                     .buttonStyle(.glassProminent)
             }
-            if client.isConnected { release }
+            if client.isConnected, client.snapshot?.fans.isEmpty == false { release }
             Spacer(minLength: 0)
-            HStack(spacing: 16) {
-                Text(L10n.t("Демон \(client.snapshot?.daemonVersion ?? "—")",
-                            "Daemon \(client.snapshot?.daemonVersion ?? "—")"))
-                Text(L10n.t("\(client.snapshot?.sensors.count ?? 0) датчиков",
-                            "\(client.snapshot?.sensors.count ?? 0) sensors"))
-                Text(L10n.t("\(client.snapshot?.fans.count ?? 0) вентилятора",
-                            "\(client.snapshot?.fans.count ?? 0) fans"))
+            if client.isConnected, let snapshot = client.snapshot {
+                HStack(spacing: 16) {
+                    Text(L10n.t("Демон \(snapshot.daemonVersion)", "Daemon \(snapshot.daemonVersion)"))
+                    Text(L10n.t("Датчиков: \(snapshot.sensors.count)", "Sensors: \(snapshot.sensors.count)"))
+                    Text(L10n.t("Вентиляторов: \(snapshot.fans.count)", "Fans: \(snapshot.fans.count)"))
+                }
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink.opacity(0.5))
             }
-            .font(.system(size: 12))
-            .monospacedDigit()
-            .foregroundStyle(Palette.ink.opacity(0.5))
         }
     }
 
@@ -255,7 +259,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.glass)
             .foregroundStyle(Palette.critical)
-            Text(L10n.t("Если что-то не так: все вентиляторы в авто, управление — системе.",
+            Text(L10n.t("Если что-то не так: все вентиляторы в авто, управление\u{00A0}— системе.",
                         "If something looks wrong: every fan back on auto, the system in charge."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink.opacity(0.5))

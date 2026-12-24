@@ -222,7 +222,7 @@ opens (*"Apple could not verify GlassFan is free of malware"*). Open it once, th
 **System Settings → Privacy & Security** and click **Open Anyway** next to GlassFan —
 or run `xattr -dr com.apple.quarantine /Applications/GlassFan.app` in Terminal.
 
-The app only shows temperatures until its helper is installed: open
+The app can see neither sensors nor fans until its helper is installed: open
 **Settings → Fan control → Install**. macOS asks for your password once, and the
 daemon starts with the system from then on. When a newer release carries a newer
 daemon, the same place offers **Update**, and says it is updating for the few seconds the

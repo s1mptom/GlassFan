@@ -168,10 +168,10 @@ struct MenuBarPanel: View {
         case .working, .connecting:
             return L10n.t("Через пару секунд всё вернётся.", "Back in a couple of seconds.")
         case .silent:
-            return L10n.t("Открой окно и нажми «Переустановить» — macOS спросит пароль.",
+            return L10n.t("Откройте окно и нажмите «Переустановить»\u{00A0}— macOS спросит пароль.",
                           "Open the window and press Reinstall; macOS will ask for your password.")
         case .notInstalled, .failed:
-            return L10n.t("Открой окно и нажми «Установить» — macOS спросит пароль.",
+            return L10n.t("Откройте окно и нажмите «Установить»\u{00A0}— macOS спросит пароль.",
                           "Open the window and press Install; macOS will ask for your password.")
         }
     }
