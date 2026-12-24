@@ -6,6 +6,8 @@ import FanKit
 final class SMCDevice {
     enum Failure: Error, CustomStringConvertible {
         case cannotOpen
+        /// It opened and gave no temperatures, which no Mac this runs on lacks.
+        case unreadable
         case notPrivileged
         case unwritable(String)
         /// The SMC took the write, returned success, and kept its own value. Not the
@@ -19,6 +21,7 @@ final class SMCDevice {
         var description: String {
             switch self {
             case .cannotOpen: return "cannot open AppleSMC"
+            case .unreadable: return "AppleSMC opened, but its sensors cannot be read"
             case .notPrivileged: return "SMC write refused: run as root"
             case .unwritable(let key): return "SMC key \(key) refused the write"
             case .rejected(let key, let status):

@@ -71,10 +71,16 @@ final class Daemon {
         config = Self.loadConfig(fanCount: hardware.fans.count)
         restoreHistory()
         discoverTemperatureSensors()
+        // Nothing here is this Mac's answer if its sensors cannot be read, and a config
+        // fitted to that answer would be saved without a single fan in it. launchd
+        // starts the daemon again, and the next try may find them.
+        guard !temperatureKeys.isEmpty else { throw SMCDevice.Failure.unreadable }
         // A charted list none of whose sensors exist here - a fresh install on a
         // chip that names its sensors differently, or a config carried over from
-        // another Mac - gets this machine's own. A list with anything real in it is
-        // the user's choice and is left alone.
+        // another Mac - gets this machine's own. So does the untouched default when a
+        // part of it is missing: the missing ones take up places in the chart and have
+        // no row to untick. Any other list with something real in it is the user's
+        // choice and is left alone.
         if SensorCatalog.isRetiredDefault(config.trackedSensors) {
             // Never edited, so nobody chose it - and three of its ten were mislabelled:
             // a core's probe, a battery-temperature alias billed as the GPU, and
@@ -82,7 +88,9 @@ final class Daemon {
             config.trackedSensors = SensorCatalog.trackedDefaults(available: temperatureKeys)
             Log.info("charted sensors moved to the current defaults: \(config.trackedSensors.joined(separator: ", "))")
             saveConfig()
-        } else if Set(config.trackedSensors).isDisjoint(with: temperatureKeys) {
+        } else if Set(config.trackedSensors).isDisjoint(with: temperatureKeys)
+                    || (config.trackedSensors == SensorCatalog.defaultTracked
+                        && !Set(config.trackedSensors).isSubset(of: temperatureKeys)) {
             config.trackedSensors = SensorCatalog.trackedDefaults(available: temperatureKeys)
             Log.info("charted sensors chosen for this hardware: \(config.trackedSensors.joined(separator: ", "))")
             saveConfig()
@@ -603,23 +611,36 @@ final class Daemon {
 
     // MARK: Config persistence
 
-    private static func loadConfig(fanCount: Int) -> AppConfig {
+    static func loadConfig(fanCount: Int) -> AppConfig {
         // A config left where MacFans kept it counts, until the installer moves it.
         let legacy = "/Library/Application Support/MacFans/config.json"
         let path = FileManager.default.fileExists(atPath: configPath) ? configPath : legacy
-        guard let data = FileManager.default.contents(atPath: path),
-              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else {
+        guard let data = FileManager.default.contents(atPath: path) else {
             Log.info("no saved config, starting in auto")
             return .default(fanCount: fanCount)
         }
-        var config = decoded
+        var config: AppConfig
+        do {
+            config = try JSONDecoder().decode(AppConfig.self, from: data)
+        } catch {
+            // A value from a later version, or a slip in an edit by hand. The first
+            // change made in the app writes over this file, so a copy stays beside it.
+            Log.error("the saved config cannot be read, starting in auto: \(error)")
+            let copy = path + ".unreadable"
+            if (try? data.write(to: URL(fileURLWithPath: copy), options: .atomic)) != nil {
+                Log.info("the unreadable config is kept at \(copy)")
+            }
+            return .default(fanCount: fanCount)
+        }
         // A config written for different hardware must not leave a fan unmanaged.
         for index in 0..<fanCount where !config.fans.contains(where: { $0.id == index }) {
             config.fans.append(FanSettings(id: index, mode: .auto, fixedRPM: 2000,
                                            sensorKeys: [], curve: FanCurve(points: []),
                                            hysteresis: 2, smoothing: FanSettings.defaultSmoothing))
         }
-        config.fans = config.fans.filter { $0.id < fanCount }.sorted { $0.id < $1.id }
+        // Settings for a fan that is not there are kept: it may only have failed to
+        // answer this once, and its curves cannot be had back.
+        config.fans.sort { $0.id < $1.id }
         return config
     }
 
