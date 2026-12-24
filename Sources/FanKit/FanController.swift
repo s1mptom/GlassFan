@@ -41,8 +41,9 @@ public struct FanController {
         isEmergency = false
     }
 
+    /// `interval` is how many seconds of heat this reading stands for.
     public mutating func update(temperatures: [String: Double], emergencyTemp: Double,
-                                profile: FanProfile = .normal) -> Double? {
+                                profile: FanProfile = .normal, interval: Double = 1) -> Double? {
         isEmergency = false
 
         switch settings.mode {
@@ -105,7 +106,7 @@ public struct FanController {
             lastDrivingCurve = winner.index
             lastDrivingTemp = temps[winner.index]
 
-            let target = applySmoothing(to: limits.clamp(winner.demand * profile.share))
+            let target = applySmoothing(to: limits.clamp(winner.demand * profile.share), over: interval)
             lastTarget = target
             return target
         }
@@ -135,21 +136,25 @@ public struct FanController {
     /// Eases into the demand: a rise at the pace set, a fall over three times as long. A
     /// busy core jumps ten degrees and back within seconds, and a fan that follows it
     /// both ways is heard; one that is slow to let go rides over the dips, and cools
-    /// slightly better for it.
-    private mutating func applySmoothing(to demand: Double) -> Double {
+    /// slightly better for it. Paced by the clock: at a slow sampling interval each
+    /// reading covers more seconds, and the fan must not answer heat later for that.
+    private mutating func applySmoothing(to demand: Double, over interval: Double) -> Double {
         guard settings.smoothing > 0, let previous = eased else {
             eased = demand
             return demand
         }
-        let kept = demand < previous ? pow(settings.smoothing, 1.0 / 3) : settings.smoothing
+        let kept = pow(settings.smoothing, demand < previous ? interval / 3 : interval)
         var next = previous + (demand - previous) * (1 - kept)
         // Easing only ever approaches. For a speed that does not matter; for a stop it
         // does: a target of 1e-23 rpm is not zero, the SMC runs a fan at its floor for
         // any target above zero, and a fan whose curve said stop kept turning.
         if abs(next - demand) < 1 { next = demand }
         // And under the fan's minimum a smaller target does not slow it - it sits at its
-        // floor - so on the way down to a stop, once below the minimum, stop.
-        if demand == 0, next < limits.minRPM { next = 0 }
+        // floor - so on the way down to a stop there is a point to stop at. For a running
+        // fan it is well below the minimum: one that has just started is still under it,
+        // and a single cool reading would stop it again. A stopped fan has nothing to
+        // ride out, and must not be started by heat that is leaving.
+        if demand == 0, next < (lastTarget == 0 ? limits.minRPM : limits.minRPM / 4) { next = 0 }
         eased = next
         // The same the other way: any target at all starts a stopped fan at its floor, so
         // it waits until the eased demand has come most of the way. A spike never does.

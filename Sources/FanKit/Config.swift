@@ -83,8 +83,8 @@ public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
     }
     /// How far the temperature must fall before the target follows it down, in degrees.
     public var hysteresis: Double
-    /// 0 applies the demand at once; values towards 1 ease into it, and out of it over
-    /// three times as long.
+    /// The share of the way still to go after a second. 0 applies the demand at once;
+    /// values towards 1 ease into it, and out of it over three times as long.
     public var smoothing: Double
 
     /// Every sensor any of the curves reads, each once, in the order first met.

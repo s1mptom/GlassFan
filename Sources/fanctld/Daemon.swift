@@ -306,7 +306,7 @@ final class Daemon {
         for fan in hardware.fans {
             guard var controller = controllers[fan.index] else { continue }
             let decided = controller.update(temperatures: temperatures, emergencyTemp: config.emergencyTemp,
-                                            profile: config.profile)
+                                            profile: config.profile, interval: config.pollInterval)
             controllers[fan.index] = controller
             // Suspended is not a mode, so the controller still runs and the chart
             // still has a driving temperature to show when the app comes back. It is

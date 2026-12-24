@@ -113,11 +113,12 @@ Under the chart are two dials, and they belong to the fan rather than to any one
 - **Smoothing** eases the target towards what the curve asks for instead of stepping to
   it, so a spike does not become an audible jump. A fall is eased three times as slowly as
   a rise: heat is answered, and a pause in the work is not a reason to spin down and up
-  again. A stopped fan starts once the eased demand is nearly what the curve asks, not at
-  the first warm reading. Except at a stop: easing only ever
-  approaches zero, and below the fan's floor a smaller target does not slow it down
-  anyway, so on the way down the target goes to zero rather than creeping towards it —
-  a fan told to stop stops.
+  again. It is counted in seconds, so the sampling interval does not change the pace. A
+  stopped fan starts once the eased demand is nearly what the curve asks, not at the first
+  warm reading, and one cool reading does not stop a fan that has just started. Except at
+  a stop: easing only ever approaches zero, and below the fan's floor a smaller target
+  does not slow it down anyway, so from a quarter of the declared minimum the target goes
+  to zero rather than creeping towards it — a fan told to stop stops.
 
 A curve none of whose sensors can be read is skipped rather than treated as cold, and if
 that is true of all of them the fan goes back to the system, because steering by nothing

@@ -152,6 +152,43 @@ struct ControllerTests {
         }
     }
 
+    @Test("one cool second does not stop a running fan, and heat on its way out does not start a stopped one")
+    func coolReadings() {
+        var s = makeSettings()
+        s.smoothing = 0.9
+        s.curves[0].curve = FanCurve(points: [CurvePoint(temperature: 60, rpm: 0),
+                                              CurvePoint(temperature: 85, rpm: 5000)])
+        var c = FanController(settings: s, limits: limits)
+        func run(_ temp: Double, seconds: Int) -> [Double] {
+            (0..<seconds).map { _ in c.update(temperatures: ["TCMz": temp], emergencyTemp: 95)! }
+        }
+        _ = run(50, seconds: 1)
+        // Eight seconds at 68 are not enough to start it, and nothing after them is.
+        #expect(run(68, seconds: 8).allSatisfy { $0 == 0 })
+        #expect(run(50, seconds: 30).allSatisfy { $0 == 0 })
+        // Heat that stays starts it, and a single reading under the curve's foot passes.
+        #expect(run(68, seconds: 20).last! > 0)
+        #expect((run(59.9, seconds: 1) + run(68, seconds: 10)).allSatisfy { $0 > 0 })
+        // Cool for good: it rests, within a minute.
+        #expect(run(50, seconds: 60).last == 0)
+    }
+
+    @Test("smoothing counts seconds, not readings: the sampling interval does not change the pace")
+    func smoothingFollowsTheClock() {
+        var s = makeSettings()
+        s.smoothing = 0.9
+        for (from, to) in [(40.0, 80.0), (80, 40)] {
+            let targets = [0.25, 1, 5].map { interval in
+                var c = FanController(settings: s, limits: limits)
+                _ = c.update(temperatures: ["TCMz": from], emergencyTemp: 95, interval: interval)
+                return (0..<Int(10 / interval)).map { _ in
+                    c.update(temperatures: ["TCMz": to], emergencyTemp: 95, interval: interval)!
+                }.last!
+            }
+            #expect(targets.allSatisfy { abs($0 - targets[1]) < 0.001 })
+        }
+    }
+
     @Test("a profile scales the curve's speeds, stops at the maximum, and leaves a stop and the emergency alone")
     func profiles() {
         var s = makeSettings()
@@ -249,7 +286,7 @@ struct ControllerTests {
         var c = FanController(settings: settings, limits: limits)
         _ = c.update(temperatures: ["Ts0P": 34], emergencyTemp: 95)
         var targets: [Double] = []
-        for _ in 0..<4 { targets.append(c.update(temperatures: ["Ts0P": 29], emergencyTemp: 95) ?? -1) }
+        for _ in 0..<5 { targets.append(c.update(temperatures: ["Ts0P": 29], emergencyTemp: 95) ?? -1) }
         #expect(targets.last == 0)
         #expect(targets.contains(0))
     }
