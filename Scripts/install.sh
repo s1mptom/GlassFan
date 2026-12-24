@@ -20,6 +20,9 @@ swift build -c release --product fanctld
 
 BIN="$ROOT/.build/release/fanctld"
 [[ -x "$BIN" ]] || { echo "build produced no binary"; exit 1; }
+# Signed as build-app.sh signs its copy. The app compares the installed daemon with its
+# own byte for byte, and called an unsigned one from the same build out of date.
+codesign --force --sign - --timestamp=none "$BIN"
 
 # Another fan utility holding the SMC will fight this daemon over the same keys.
 MFC_LABEL="com.crystalidea.macsfancontrol.smcwrite"
@@ -36,6 +39,31 @@ if pgrep -f "$MFC_LABEL" >/dev/null 2>&1; then
     echo "    Stopped."
 fi
 
+load_daemon() {
+    # Bootstrapping while launchd is still tidying up after the old daemon fails with
+    # "5: Input/output error", so a few tries.
+    for _ in 1 2 3 4 5; do
+        if run_root launchctl bootstrap system "$PLIST"; then return 0; fi
+        sleep 1
+    done
+    echo "launchctl bootstrap failed"
+    return 1
+}
+
+# The daemon already installed writes its own targets every second, over the test's. It
+# is stopped for the test and brought back on every way out until the new one is up.
+if launchctl print system/"$LABEL" >/dev/null 2>&1; then
+    echo
+    echo "==> Stopping the installed daemon"
+    trap 'echo "Bringing the installed daemon back."; load_daemon || true; _cleanup_askpass' EXIT
+    run_root launchctl bootout system/"$LABEL" 2>/dev/null || true
+    # bootout returns before the old daemon has gone.
+    for _ in $(seq 1 50); do
+        launchctl print system/"$LABEL" >/dev/null 2>&1 || break
+        sleep 0.2
+    done
+fi
+
 echo
 echo "==> Hardware self-test (fan 0 will get loud for about 10 seconds)"
 if run_root "$BIN" --selftest; then
@@ -49,27 +77,20 @@ fi
 echo
 echo "==> Installing to $DEST"
 run_root mkdir -p "$DEST"
-run_root cp "$BIN" "$DEST/fanctld"
-run_root chown root:wheel "$DEST/fanctld"
-run_root chmod 755 "$DEST/fanctld"
+# Under another name first, then moved over: a file written over in place can keep its
+# old signature in the kernel, which then kills every start of the new daemon.
+run_root cp "$BIN" "$DEST/fanctld.new"
+run_root chown root:wheel "$DEST/fanctld.new"
+run_root chmod 755 "$DEST/fanctld.new"
+run_root mv -f "$DEST/fanctld.new" "$DEST/fanctld"
 
 run_root cp "$ROOT/Scripts/${LABEL}.plist" "$PLIST"
 run_root chown root:wheel "$PLIST"
 run_root chmod 644 "$PLIST"
 
 echo "==> Loading the daemon"
-run_root launchctl bootout system/"$LABEL" 2>/dev/null || true
-# bootout returns before the old daemon has gone; bootstrapping while it is still
-# leaving fails with "5: Input/output error". Wait for it, then retry a little.
-for _ in $(seq 1 50); do
-    launchctl print system/"$LABEL" >/dev/null 2>&1 || break
-    sleep 0.2
-done
-for attempt in 1 2 3 4 5; do
-    if run_root launchctl bootstrap system "$PLIST"; then break; fi
-    [[ $attempt -lt 5 ]] || { echo "launchctl bootstrap failed"; exit 1; }
-    sleep 1
-done
+load_daemon
+trap _cleanup_askpass EXIT
 sleep 2
 
 if run_root launchctl print system/"$LABEL" >/dev/null 2>&1; then

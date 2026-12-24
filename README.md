@@ -264,7 +264,10 @@ Then install the helper from **Settings → Fan control → Install**, as above.
 ```
 
 `install.sh` forces a fan to a target and checks that it moves before installing
-anything, and stops Macs Fan Control's helper if it finds it running.
+anything, and stops Macs Fan Control's helper if it finds it running. A daemon already
+installed is stopped for the check, and brought back if the check fails.
+`uninstall.sh` asks the SMC itself whether a fan is still held before it removes the
+daemon.
 </details>
 
 ### Releases

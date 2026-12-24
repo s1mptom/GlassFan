@@ -7,7 +7,9 @@
 _askpass_file=""
 
 _cleanup_askpass() {
-    [[ -n "$_askpass_file" && -f "$_askpass_file" ]] && rm -f "$_askpass_file"
+    # An `if`, because the status of an EXIT trap becomes the script's: with nothing to
+    # clean up, a run that went well ended in 1.
+    if [[ -n "$_askpass_file" ]]; then rm -f "$_askpass_file"; fi
 }
 trap _cleanup_askpass EXIT
 

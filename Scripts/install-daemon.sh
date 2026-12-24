@@ -39,10 +39,15 @@ mkdir -p "$DEST"
 # carries the quarantine flag on every file inside it; opening the app clears it for
 # the app, not for a copy of its daemon, and a quarantined binary launched by launchd
 # is refused. The daemon is installed as a file of our own, not a download.
-cp -X "$HERE/fanctld" "$DEST/fanctld"
-xattr -c "$DEST/fanctld" 2>/dev/null || true
-chown root:wheel "$DEST/fanctld"
-chmod 755 "$DEST/fanctld"
+#
+# Under another name first, then moved over: the old daemon is still running from this
+# file, and written over in place it keeps its old signature in the kernel, which can
+# then kill every start of the new one.
+cp -X "$HERE/fanctld" "$DEST/fanctld.new"
+xattr -c "$DEST/fanctld.new" 2>/dev/null || true
+chown root:wheel "$DEST/fanctld.new"
+chmod 755 "$DEST/fanctld.new"
+mv -f "$DEST/fanctld.new" "$DEST/fanctld"
 
 cp -X "$HERE/com.glassfan.fanctld.plist" "$PLIST"
 xattr -c "$PLIST" 2>/dev/null || true
