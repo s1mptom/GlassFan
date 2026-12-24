@@ -27,7 +27,7 @@ struct ControllerTests {
         #expect(c.update(temperatures: ["TCMz": 90], emergencyTemp: 95) == nil)
     }
 
-    @Test("fixed mode ignores temperature")
+    @Test("fixed mode ignores temperature below the emergency threshold")
     func fixedMode() {
         var c = FanController(settings: makeSettings(mode: .fixed), limits: limits)
         #expect(c.update(temperatures: ["TCMz": 45], emergencyTemp: 95) == 3000)
@@ -99,6 +99,105 @@ struct ControllerTests {
     func emergency() {
         var c = FanController(settings: makeSettings(), limits: limits)
         #expect(c.update(temperatures: ["TCMz": 96], emergencyTemp: 95) == 5348)
+    }
+
+    /// A fan held at a fixed speed on a Mac with these sensors.
+    private func held(at rpm: Double, watching keys: [String] = [], smoothing: Double = 0,
+                      on sensors: [String] = ["TCMz", "TCMb", "Ts0P", "TCxx"]) -> FanController {
+        var s = makeSettings(mode: .fixed)
+        s.fixedRPM = rpm
+        s.curves[0].sensorKeys = keys
+        s.smoothing = smoothing
+        return FanController(settings: s, limits: limits, sensors: sensors)
+    }
+
+    @Test("the emergency threshold holds a curve and a fixed speed alike, until it is five degrees cooler",
+          arguments: [FanMode.curve, .fixed])
+    func emergencyHolds(mode: FanMode) {
+        var c = FanController(settings: makeSettings(mode: mode), limits: limits, sensors: ["TCMz", "Ts0P"])
+        _ = c.update(temperatures: ["TCMz": 94.9, "Ts0P": 30], emergencyTemp: 95)
+        #expect(!c.isEmergency)
+        for temp in [95, 99, 94, 90.1] {
+            #expect(c.update(temperatures: ["TCMz": temp, "Ts0P": 30], emergencyTemp: 95) == 5348)
+            #expect(c.isEmergency)
+        }
+        // Another sensor above the band is still too hot, though it never reached the threshold.
+        #expect(c.update(temperatures: ["TCMz": 70, "Ts0P": 92], emergencyTemp: 95) == 5348)
+        let after = c.update(temperatures: ["TCMz": 90, "Ts0P": 30], emergencyTemp: 95)
+        #expect(!c.isEmergency)
+        if mode == .fixed { #expect(after == 3000) }
+        // And it takes the threshold itself to start another.
+        _ = c.update(temperatures: ["TCMz": 94, "Ts0P": 30], emergencyTemp: 95)
+        #expect(!c.isEmergency)
+    }
+
+    @Test("a stopped fan with no sensors of its own goes by the CPU, and by nothing that merely looks like it")
+    func emergencyWithoutSensors() {
+        var c = held(at: 0)
+        #expect(c.update(temperatures: ["TCMz": 80, "TCxx": 120, "Ts0P": 99], emergencyTemp: 95) == 0)
+        #expect(c.update(temperatures: ["TCMz": 96, "TCxx": 120, "Ts0P": 30], emergencyTemp: 95) == 5348)
+        #expect(c.isEmergency && c.lastDrivingTemp == 96)
+        #expect(c.update(temperatures: ["TCMz": 90, "TCxx": 120, "Ts0P": 30], emergencyTemp: 95) == 0)
+
+        // Sensors of another Mac are as good as none.
+        var foreign = held(at: 0, watching: ["Tzzz"])
+        #expect(foreign.update(temperatures: ["TCMz": 96], emergencyTemp: 95) == 5348)
+        // Its own are what it goes by, where it has them.
+        var own = held(at: 0, watching: ["Ts0P"])
+        #expect(own.update(temperatures: ["TCMz": 96, "Ts0P": 30], emergencyTemp: 95) == 0)
+    }
+
+    @Test("a reading that is missing or impossible neither starts an emergency nor ends one",
+          arguments: [FanMode.curve, .fixed])
+    func emergencyWithoutReadings(mode: FanMode) {
+        var c = FanController(settings: makeSettings(mode: mode), limits: limits, sensors: ["TCMz", "Ts0P"])
+        for broken: [String: Double] in [[:], ["TCMz": 4000], ["TCMz": 0]] {
+            _ = c.update(temperatures: broken, emergencyTemp: 95)
+            #expect(!c.isEmergency)
+        }
+        _ = c.update(temperatures: ["TCMz": 96, "Ts0P": 30], emergencyTemp: 95)
+        // The hot one gone quiet, with a cool one still talking, included.
+        for broken: [String: Double] in [[:], ["TCMz": 0], ["Ts0P": 30]] {
+            #expect(c.update(temperatures: broken, emergencyTemp: 95) == 5348)
+            #expect(c.isEmergency)
+        }
+        _ = c.update(temperatures: ["TCMz": 60, "Ts0P": 30], emergencyTemp: 95)
+        #expect(!c.isEmergency)
+    }
+
+    @Test("an emergency outlives a change of settings, but not the fan's return to the system")
+    func emergencyAcrossModes() {
+        var c = held(at: 0, watching: ["TCMz"])
+        _ = c.update(temperatures: ["TCMz": 96], emergencyTemp: 95)
+        c.settings.mode = .curve
+        #expect(c.update(temperatures: ["TCMz": 92], emergencyTemp: 95) == 5348)
+        c.settings.mode = .fixed
+        c.settings.fixedRPM = 1000
+        #expect(c.update(temperatures: ["TCMz": 92], emergencyTemp: 95) == 5348)
+        #expect(c.isEmergency)
+        c.settings.mode = .auto
+        #expect(c.update(temperatures: ["TCMz": 96], emergencyTemp: 95) == nil)
+        #expect(!c.isEmergency)
+        c.settings.mode = .fixed
+        #expect(c.update(temperatures: ["TCMz": 92], emergencyTemp: 95) == 1000)
+    }
+
+    @Test("a fixed speed is given at once, and only returned to gently from an emergency")
+    func fixedAfterEmergency() {
+        var c = held(at: 3000, smoothing: 0.9)
+        #expect(c.update(temperatures: ["TCMz": 60], emergencyTemp: 95) == 3000)
+        c.settings.fixedRPM = 0
+        #expect(c.update(temperatures: ["TCMz": 60], emergencyTemp: 95) == 0)
+        _ = c.update(temperatures: ["TCMz": 96], emergencyTemp: 95)
+        let down = (0..<120).map { _ in c.update(temperatures: ["TCMz": 85], emergencyTemp: 95)! }
+        #expect(down[0] > 5000 && down[0] < 5348)
+        #expect(zip(down, down.dropFirst()).allSatisfy { $0 >= $1 })
+        #expect(down.last == 0)
+        // Set by hand on the way down, it is given at once again.
+        _ = c.update(temperatures: ["TCMz": 96], emergencyTemp: 95)
+        _ = c.update(temperatures: ["TCMz": 85], emergencyTemp: 95)
+        c.settings.fixedRPM = 2000
+        #expect(c.update(temperatures: ["TCMz": 85], emergencyTemp: 95) == 2000)
     }
 
     @Test("rises immediately but only falls once past the hysteresis band")

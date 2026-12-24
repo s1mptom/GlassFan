@@ -195,7 +195,7 @@ struct OverviewView: View {
         if fan.emergency, fan.failureCaption != nil { return L10n.t("аварийный режим", "emergency") }
         // Without this the fan reads "write refused" and "under control" at once.
         if let failure = fan.failureSubtitle { return failure }
-        if let temp = fan.drivingTemp, fan.mode == .curve {
+        if let temp = fan.drivingTemp, fan.mode == .curve || fan.emergency {
             return L10n.t("ведёт \(Format.temperature(temp))", "driven by \(Format.temperature(temp))")
         }
         return fan.mode == .auto ? L10n.t("автоматически", "automatic")

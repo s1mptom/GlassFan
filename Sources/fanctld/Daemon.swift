@@ -3,7 +3,7 @@ import FanKit
 
 /// Owns the control loop: read sensors, decide, write fans, publish.
 final class Daemon {
-    static let version = "0.1.16"
+    static let version = "0.1.17"
     /// Overridable so the daemon can be run from a build directory during development,
     /// where /var/run is not writable and fan writes are expected to fail.
     static var socketPath = ProcessInfo.processInfo.environment["GLASSFAN_SOCKET"]
@@ -292,7 +292,8 @@ final class Daemon {
                 existing.limits = fan.limits
                 rebuilt[fan.index] = existing
             } else {
-                rebuilt[fan.index] = FanController(settings: settings, limits: fan.limits)
+                rebuilt[fan.index] = FanController(settings: settings, limits: fan.limits,
+                                                    sensors: temperatureKeys)
             }
         }
         controllers = rebuilt

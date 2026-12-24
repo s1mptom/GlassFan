@@ -122,8 +122,14 @@ Under the chart are two dials, and they belong to the fan rather than to any one
 
 A curve none of whose sensors can be read is skipped rather than treated as cold, and if
 that is true of all of them the fan goes back to the system, because steering by nothing
-is worse than letting the Mac do it. Above the emergency threshold every curve is
-abandoned: the hottest reading in any of them takes the fan to full speed.
+is worse than letting the Mac do it.
+
+At the emergency threshold every curve is abandoned, and so is a fixed speed, a stop
+included: the hottest reading takes the fan to full speed, and keeps it there until it has
+fallen five degrees below the threshold. From there the fan comes down as gently as the
+smoothing lets it. A fan at a fixed speed goes by the sensors of its own curves, or, if it
+was never given any, by the CPU. A sensor that stops answering neither starts an emergency
+nor ends one. A fan on System is the system's to look after.
 
 ## Compatibility
 
@@ -350,8 +356,8 @@ later does not touch the engine.
 - Any forced state left behind by another process is cleared at startup.
 - A watchdog hands every fan back if the control loop stops ticking — and tells a
   stall from the machine simply having been asleep.
-- Above the emergency threshold (Settings) the curve is abandoned and the fans go to
-  full speed.
+- Above the emergency threshold (Settings) the fans go to full speed, whether they follow
+  a curve or are held at a fixed speed, and stay there until it is five degrees cooler.
 - **Settings → Release all fans** hands everything back at once.
 - Manual control on M3 and later goes through `Ftst`, and **`Ftst` raised is the Mac's
   own thermal management switched off**. It is treated as borrowed, never taken: raised

@@ -175,7 +175,8 @@ public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
 
 public struct AppConfig: Codable, Equatable, Sendable {
     public var fans: [FanSettings]
-    /// Above this temperature the curve is abandoned and the fan goes to full speed.
+    /// At this temperature the curve or the fixed speed is abandoned and the fan goes to
+    /// full speed.
     public var emergencyTemp: Double
     /// Seconds between control ticks.
     public var pollInterval: Double

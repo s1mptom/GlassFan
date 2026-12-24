@@ -65,8 +65,8 @@ struct SettingsView: View {
                     value: threshold,
                     range: AppConfig.emergencyRange,
                     step: 1,
-                    footnote: L10n.t("Выше этой температуры кривая игнорируется и вентиляторы уходят на максимум.",
-                                     "Above this the curve is abandoned and the fans go to full speed."),
+                    footnote: L10n.t("Выше этой температуры вентиляторы уходят на максимум — и\u{00A0}с\u{00A0}кривой, и\u{00A0}с\u{00A0}фиксированных оборотов.",
+                                     "Above this the fans go to full speed, whether they follow a curve or hold a fixed speed."),
                     tint: Palette.heat
                 )
             }
