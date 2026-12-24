@@ -22,4 +22,16 @@ struct SensorTableTests {
         #expect(SensorTable.Line(id: "a", name: "A", value: 40, tracked: true, chartFull: true).canToggle)
         #expect(!SensorTable.Line(id: "a", name: "A").canToggle)
     }
+
+    @Test("another Mac's sensors take no room on the chart, and stay in the list")
+    func absentSensors() throws {
+        let ticked = ["TCMz", "NOPE", "Tg05", "Th02", "NOP2", "Ts0P"]
+        let present: Set = ["TCMz", "Tg05", "Th02", "Ts0P", "Tp02", "Tp06", "Tp0E"]
+        let five = try #require(ChartSlots.toggling("Tp02", in: ticked, present: present))
+        #expect(five == ticked + ["Tp02"])
+        let six = try #require(ChartSlots.toggling("Tp06", in: five, present: present))
+        #expect(ChartSlots.toggling("Tp0E", in: six, present: present) == nil)
+        #expect(ChartSlots.toggling("TCMz", in: six, present: present) == Array(six.dropFirst()))
+    }
+
 }

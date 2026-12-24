@@ -198,7 +198,7 @@ struct SensorsView: View {
         let tracked = self.tracked
         // The chart draws the first of the tracked keys it has colours for, so which
         // ones those are is a property of the list's order, not of the set.
-        let charted = Set(ChartSlots.drawn(client.config?.trackedSensors ?? []))
+        let charted = Set(ChartSlots.drawn((client.config?.trackedSensors ?? []).filter(tracked.contains)))
         let full = tracked.count >= ChartSlots.limit
         let lines = groups.flatMap { group, sensors in
             [SensorTable.Line(id: "caption \(group)", name: group.title)] + sensors.map { sensor in
@@ -215,7 +215,7 @@ struct SensorsView: View {
         guard var config = client.draftConfig ?? client.snapshot?.config else { return }
         // Checked in the model, not only on the marker: a tick accepted and then not drawn
         // is the bug being fixed.
-        guard let updated = ChartSlots.toggling(key, in: config.trackedSensors) else { return }
+        guard let updated = ChartSlots.toggling(key, in: config.trackedSensors, present: tracked) else { return }
         config.trackedSensors = updated
         client.draftConfig = config
         client.commit()
@@ -303,5 +303,16 @@ struct SensorsView: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? [.isHeader, .isSelected] : .isHeader)
         .accessibilityHint(L10n.t("Сортировать по этой колонке", "Sort by this column"))
+    }
+}
+
+extension ChartSlots {
+    /// The list after ticking or unticking `key`, with the room counted among the ticked
+    /// sensors this Mac has: another Mac's keys filled the chart with lines nobody could
+    /// see or remove. They stay in the list all the same - a sensor may miss one reading
+    /// and be back at the next.
+    static func toggling(_ key: String, in tracked: [String], present: Set<String>) -> [String]? {
+        if tracked.contains(key) { return toggling(key, in: tracked) }
+        return toggling(key, in: tracked.filter(present.contains)) == nil ? nil : tracked + [key]
     }
 }
