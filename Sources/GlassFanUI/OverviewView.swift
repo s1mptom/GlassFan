@@ -219,9 +219,12 @@ struct OverviewView: View {
                         .foregroundStyle(Palette.ink.opacity(0.6))
                         .lineLimit(1)
                 }
+                .accessibilityElement(children: .combine)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        // Its text starts where the other cards' does.
+        .padding(.horizontal, Metrics.inset - Metrics.gap)
         .card(padding: Metrics.gap)
     }
 
