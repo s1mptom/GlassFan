@@ -59,6 +59,10 @@ final class DaemonClient {
         var hasFans = false
     }
     private(set) var isConnected = false { didSet { pages.allObjects.forEach { $0.isConnected = isConnected } } }
+    /// Still connected, and the readings have stopped coming: the daemon's loop has stalled,
+    /// and what is on screen is old. The pages are not told; the status in the toolbar is.
+    private(set) var readingsStopped = false
+    @ObservationIgnored private var lastReadingAt = 0.0
     /// When the daemon went quiet: contact lost, or the first attempt refused. Nil
     /// while connected. Tells a restart apart from a daemon that is not coming back.
     private(set) var quietSince: Date? { didSet { pages.allObjects.forEach { $0.quietSince = quietSince } } }
@@ -175,10 +179,22 @@ final class DaemonClient {
         connect()
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, !self.isConnected else { return }
-                self.connect()
+                guard let self else { return }
+                self.checkReadings()
+                if !self.isConnected { self.connect() }
             }
         }
+    }
+
+    /// By uptime, which stands still while the Mac sleeps, as the daemon does.
+    func checkReadings(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let patience = max(10, (latest.snapshot?.config.pollInterval ?? 1) * 10)
+        if isConnected, !readingsStopped, uptime - lastReadingAt > patience { readingsStopped = true }
+    }
+
+    private func noteReading() {
+        lastReadingAt = ProcessInfo.processInfo.systemUptime
+        if readingsStopped { readingsStopped = false }
     }
 
     private func connect() {
@@ -205,6 +221,7 @@ final class DaemonClient {
 
         fd = socketFD
         isConnected = true
+        noteReading()
         quietSince = nil
         send(.hello)
 
@@ -261,6 +278,7 @@ final class DaemonClient {
             feed.history = samples
 
         case .snapshot(let snapshot):
+            noteReading()
             // The names of parts no table covers are read off the key layout, and
             // the app may well be looking at a Mac it has no table for. Ignored when
             // the list has not changed, so this costs nothing per reading.

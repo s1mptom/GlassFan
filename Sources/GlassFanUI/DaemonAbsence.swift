@@ -95,7 +95,7 @@ struct DaemonAbsenceReader<Content: View>: View {
     }
 }
 
-/// The live dot and "connected", "connecting…" or "offline".
+/// The live dot and "connected", "no data", "connecting…" or "offline".
 struct ConnectionStatus: View {
     @Environment(DaemonClient.self) private var client
     var fontSize: CGFloat = 12
@@ -103,9 +103,9 @@ struct ConnectionStatus: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            LiveDot(active: client.isConnected)
+            LiveDot(active: client.isConnected && !client.readingsStopped)
             if client.isConnected {
-                label(L10n.t("на связи", "connected"))
+                label(client.readingsStopped ? L10n.t("нет данных", "no data") : L10n.t("на связи", "connected"))
             } else {
                 DaemonAbsenceReader { absence in
                     label(absence.isTransient ? L10n.t("подключаюсь…", "connecting…")

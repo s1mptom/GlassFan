@@ -117,6 +117,35 @@ struct PagesTests {
         #expect(sent.last?.fans.map(\.mode) == [.auto, .auto])
     }
 
+    @Test("Readings that stop coming are noticed, by the daemon's own interval, and so is the next one")
+    func readingsStop() {
+        let client = DaemonClient.demo()
+        client.apply(.snapshot(reading(at: 100)))
+        let now = ProcessInfo.processInfo.systemUptime
+        client.checkReadings(at: now + 9)
+        #expect(!client.readingsStopped)
+        client.checkReadings(at: now + 11)
+        #expect(client.readingsStopped)
+        var slow = reading(at: 101)
+        slow.config.pollInterval = 10
+        client.apply(.snapshot(slow))
+        #expect(!client.readingsStopped)
+        client.checkReadings(at: now + 60)
+        #expect(!client.readingsStopped)
+    }
+
+    @Test("The menu bar has a dash for the last number once contact is lost")
+    func menuBarIsNotStale() {
+        let live = DaemonClient.demo(), lost = DaemonClient()
+        #expect(MenuBarItem.label(for: lost).temperature == nil)
+        for client in [live, lost] { client.apply(.snapshot(reading(at: 100))) }
+        #expect(MenuBarItem.label(for: live) == ("fan", "79°", "GlassFan, 79°"))
+        let label = MenuBarItem.label(for: lost)
+        #expect(label.symbol == "exclamationmark.triangle" && label.temperature == "—")
+        live.checkReadings(at: ProcessInfo.processInfo.systemUptime + 11)
+        #expect(MenuBarItem.label(for: live) == label)
+    }
+
     @Test("The window's settings reach the defaults once, when they have rested")
     func savesAtRest() throws {
         let name = "glassfan.tests.window"

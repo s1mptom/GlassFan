@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import FanKit
 
 /// The item in the menu bar and the panel under it: the hottest sensor, nothing else, and
 /// the rest a click away.
@@ -37,16 +38,27 @@ final class MenuBarItem: NSObject {
     /// is doing, and the rest is held back while nobody is looking at it.
     private func refresh() {
         guard let client, let button = item?.button else { return }
-        let (symbol, temperature) = withObservationTracking {
-            (!client.isConnected ? "exclamationmark.triangle" : client.headline.hasFans ? "fan" : "thermometer.medium",
-             client.headline.hottest.map(Format.temperature))
+        let (symbol, temperature, spoken) = withObservationTracking {
+            Self.label(for: client)
         } onChange: {
             Task { @MainActor in MenuBarItem.shared.refresh() }
         }
         guard button.image == nil || (symbol, temperature) != shown else { return }
         shown = (symbol, temperature)
         button.image = Self.render(symbol: symbol, temperature: temperature)
-        button.setAccessibilityLabel(temperature ?? "GlassFan")
+        button.setAccessibilityLabel(spoken)
+    }
+
+    /// With the daemon silent a dash takes the number's place: the last one would stay for
+    /// hours, whatever the Mac did, and without one the items beside this would move.
+    static func label(for client: DaemonClient) -> (symbol: String, temperature: String?, spoken: String) {
+        let temperature = client.headline.hottest.map(Format.temperature)
+        guard client.isConnected, !client.readingsStopped else {
+            return ("exclamationmark.triangle", temperature.map { _ in "—" },
+                    L10n.t("GlassFan, нет связи", "GlassFan, offline"))
+        }
+        return (client.headline.hasFans ? "fan" : "thermometer.medium", temperature,
+                temperature.map { "GlassFan, \($0)" } ?? "GlassFan")
     }
 
     private var shown: (String, String?) = ("", nil)
@@ -58,7 +70,11 @@ final class MenuBarItem: NSObject {
     /// the menu bar colours it as it would its own text.
     private static func render(symbol: String, temperature: String?) -> NSImage {
         let content = HStack(spacing: 4) {
-            Image(systemName: symbol)
+            ZStack {
+                // The warning is a hair narrower than the fan whose place it takes.
+                if symbol == "exclamationmark.triangle" { Image(systemName: "fan").hidden() }
+                Image(systemName: symbol)
+            }
             if let temperature {
                 ZStack(alignment: .trailing) {
                     Text("88°").hidden()
