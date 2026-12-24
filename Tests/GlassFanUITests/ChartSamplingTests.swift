@@ -147,6 +147,30 @@ struct ChartBreakTests {
         // all along it.
         #expect(ChartSampling.nearest([points[0]], to: Date(timeIntervalSince1970: 7.5), gap: 15) != nil)
     }
+
+    @Test("the crosshair's dot stands on the line the chart draws, and nowhere else")
+    func heightOfTheDrawnLine() throws {
+        func line(_ points: [(Double, Double)], segment: Int = 0) -> [SeriesPoint] {
+            points.map { SeriesPoint(date: Date(timeIntervalSince1970: $0.0), value: $0.1, series: "A", segment: segment) }
+        }
+        let drawn = line([(0, 10), (0.5, 40), (2, 45), (2.3, 90), (4, 30), (5.5, 32), (6, 80), (7, 20)])
+        func height(_ t: Double, _ points: [SeriesPoint]) -> Double? {
+            ChartSampling.height(of: points, at: Date(timeIntervalSince1970: t))
+        }
+        // Measured off the pixels of a Swift Charts `.monotone` line through these points.
+        for (t, value) in [(0.2025, 26.65), (0.4525, 39.31), (1.6025, 43.22), (2.1025, 57.52),
+                           (3.2025, 57.23), (4.5025, 30.24), (5.7525, 56.52), (6.4525, 64.34)] {
+            #expect(abs(try #require(height(t, drawn)) - value) < 0.1)
+        }
+        #expect(height(0, drawn) == 10 && height(7, drawn) == 20)
+        #expect(height(-1, drawn) == nil && height(8, drawn) == nil)
+
+        // Across a nap there is no line, and each side bends as though the other were not there.
+        let broken = drawn + line([(200, 50), (201, 60)], segment: 1)
+        #expect(height(100, broken) == nil)
+        #expect(height(6.4525, broken) == height(6.4525, drawn))
+        #expect(abs(try #require(height(200.5, broken)) - 55) < 1e-6)
+    }
 }
 
 /// The chart's five minutes were counted from wherever the data began, so every minute

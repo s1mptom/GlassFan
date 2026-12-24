@@ -44,6 +44,7 @@ struct FanDial: View {
     private let visibility = WindowVisibility.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var discImage: CGImage?
 
     /// Share of the fan's top speed, not of the span above its minimum: measured from
@@ -88,9 +89,9 @@ struct FanDial: View {
     }
 
     /// Faint while stopped, so a still fan does not draw the eye; a turning one earns
-    /// a little more presence.
+    /// a little more presence, and more again under the glass, which dims them.
     private var bladeOpacity: Double {
-        rpm <= 0 ? 0.07 : 0.16
+        rpm <= 0 ? 0.07 : showsValue ? 0.34 : 0.16
     }
 
     var body: some View {
@@ -98,7 +99,10 @@ struct FanDial: View {
             track
             arc
             disc
-            readout
+            if showsValue {
+                hub
+                readout
+            }
         }
         .frame(width: size, height: size)
         // An arc, turning blades and a number say nothing to VoiceOver on their own,
@@ -115,6 +119,8 @@ struct FanDial: View {
 
     private var track: some View {
         Circle()
+            // Under the arc, which keeps its whole width inside the dial.
+            .inset(by: size * 0.023 / 2)
             .trim(from: 0, to: 0.75)
             .stroke(Palette.ink.opacity(0.09),
                     style: StrokeStyle(lineWidth: size * 0.023, lineCap: .round))
@@ -131,8 +137,24 @@ struct FanDial: View {
     /// without. A `strokeEnd` on a shape layer animates on the render server
     /// and costs the process nothing after the write.
     private var arc: some View {
-        ArcLayer(size: size, fraction: fraction, colors: arcColors)
+        ArcLayer(size: size, fraction: fraction, colors: arcColors,
+                 glow: showsValue ? glow : nil, glowColors: glowColors)
             .frame(width: size, height: size)
+    }
+
+    /// How strongly the arc shines, 0 to 1. A fan left to the system is nobody's doing, and
+    /// barely does; a stopped one does not. On a light window a colour laid on thick is
+    /// a stain, not a light.
+    private var glow: Double {
+        guard fraction > 0 else { return 0 }
+        let strength = alert || controlled ? (scheme == .dark ? 1 : 0.7) : 0.4
+        return (0.35 + 0.65 * fraction) * strength
+    }
+
+    /// The arc's own colours, but white where the arc is grey: a grey glow on a light window
+    /// is a smudge.
+    private var glowColors: [CGColor] {
+        alert || controlled ? arcColors : [.white, .white]
     }
 
     /// Resolved against the dial's own scheme. A layer takes plain colours, and asked for
@@ -186,29 +208,44 @@ struct FanDial: View {
             }
     }
 
-    private var readout: some View {
+    /// The glass the number stands on, over the middle of the blades: they turn under it and
+    /// stick out from under its rim. The window server bends them as it lays the frame
+    /// out, so this too costs the process nothing while they turn.
+    private var hub: some View {
         Group {
-            if showsValue {
-                VStack(spacing: 0) {
-                    Text(Format.rpm(rpm))
-                        .font(.system(size: size * 0.30, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.ink)
-                        // Digits roll to the new value rather than being swapped out
-                        // from under the eye.
-                        // Deliberately not `.contentTransition(.numericText)`.
-                        // Rolling the digits looks lovely and, measured against
-                        // the same build without it, cost about fifteen points of
-                        // a core: it morphs glyphs at this size twice a second,
-                        // once per dial. A fan utility that warms the machine to
-                        // animate its own readout has argued itself out of a job.
-                    if showsCaption {
-                        Text(L10n.t("об/мин", "rpm"))
-                            .font(.system(size: max(10, size * 0.08)))
-                            .foregroundStyle(Palette.quiet)
-                            .offset(y: -2)
-                    }
-                }
+            if reduceTransparency {
+                Circle().fill(Palette.surface)
+                    .overlay(Circle().strokeBorder(Palette.ink.opacity(0.14), lineWidth: 0.5))
+            } else {
+                Color.clear.glassEffect(
+                    .clear.tint(scheme == .dark ? .black.opacity(0.42) : .white.opacity(0.35)), in: .circle)
+            }
+        }
+        .frame(width: size * 0.64, height: size * 0.64)
+    }
+
+    private var readout: some View {
+        VStack(spacing: 0) {
+            Text(Format.rpm(rpm))
+                // Four digits, and air between them and the hub's rim.
+                .font(.system(size: size * 0.212, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink)
+                // Digits roll to the new value rather than being swapped out
+                // from under the eye.
+                // Deliberately not `.contentTransition(.numericText)`.
+                // Rolling the digits looks lovely and, measured against
+                // the same build without it, cost about fifteen points of
+                // a core: it morphs glyphs at this size twice a second,
+                // once per dial. A fan utility that warms the machine to
+                // animate its own readout has argued itself out of a job.
+            if showsCaption {
+                Text(L10n.t("об/мин", "rpm"))
+                    // A caption at any size of the dial.
+                    .font(.system(size: min(max(10, size * 0.08), 15)))
+                    // The glass is lighter than the card: a caption takes more ink on it.
+                    .foregroundStyle(Palette.ink.opacity(0.7))
+                    .offset(y: size * -0.02)
             }
         }
     }
@@ -354,16 +391,27 @@ private struct SpinningDisc: NSViewRepresentable {
 /// to `fraction` of its length. A gradient layer masked by a shape layer, so the
 /// stroke can carry two colours; the mask's `strokeEnd` is what moves, with
 /// Core Animation's implicit animation doing the easing off-process.
+///
+/// The glow is two more layers, moved in the same transaction: a halo that follows the arc
+/// and a pool of light on the card behind the whole dial.
 private struct ArcLayer: NSViewRepresentable {
     let size: CGFloat
     let fraction: Double
     let colors: [CGColor]
+    /// How strongly it shines, 0 to 1; `nil` for a dial too small to have a glow at all.
+    let glow: Double?
+    let glowColors: [CGColor]
 
     final class Coordinator {
         let gradient = CAGradientLayer()
         let mask = CAShapeLayer()
+        let halo = CAGradientLayer()
+        let haloMask = CAShapeLayer()
+        let light = CAGradientLayer()
         var fraction: Double = -1
+        var glow: Double = -1
         var colors: [CGColor] = []
+        var glowColors: [CGColor] = []
         var size: CGFloat = 0
     }
 
@@ -372,14 +420,31 @@ private struct ArcLayer: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         let state = context.coordinator
+        let root = CALayer()
+        if glow != nil {
+            state.light.type = .radial
+            state.light.startPoint = CGPoint(x: 0.5, y: 0.5)
+            state.light.endPoint = CGPoint(x: 1, y: 1)
+            // Falls off as light does, and has no edge to see.
+            state.light.locations = [0, 0.25, 0.5, 0.75, 1]
+            state.halo.mask = state.haloMask
+            // The blades turn over it, and every frame of that would blur it afresh.
+            state.halo.shouldRasterize = true
+            state.halo.rasterizationScale = NSScreen.main?.backingScaleFactor ?? 2
+            root.addSublayer(state.light)
+            root.addSublayer(state.halo)
+        }
         state.gradient.startPoint = CGPoint(x: 0, y: 0)
         state.gradient.endPoint = CGPoint(x: 1, y: 1)
         state.gradient.mask = state.mask
-        state.mask.fillColor = nil
-        state.mask.strokeColor = NSColor.black.cgColor
-        state.mask.lineCap = .round
-        state.mask.strokeStart = 0
-        view.layer = state.gradient
+        root.addSublayer(state.gradient)
+        for shape in [state.mask, state.haloMask] {
+            shape.fillColor = nil
+            shape.strokeColor = NSColor.black.cgColor
+            shape.lineCap = .round
+            shape.strokeStart = 0
+        }
+        view.layer = root
         view.wantsLayer = true
         apply(state)
         return view
@@ -409,22 +474,48 @@ private struct ArcLayer: NSViewRepresentable {
             path.addArc(center: CGPoint(x: size / 2, y: size / 2), radius: size / 2 - inset,
                         startAngle: .pi * 1.25, endAngle: -.pi * 0.25, clockwise: true)
             state.mask.path = path
+            layOutGlow(state, path)
             CATransaction.commit()
         }
-        if state.colors != colors {
+        if state.colors != colors || state.glowColors != glowColors {
             state.colors = colors
+            state.glowColors = glowColors
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.4)
             state.gradient.colors = colors
+            state.halo.colors = glowColors
+            state.light.colors = [1, 0.56, 0.25, 0.06, 0].map { glowColors[0].copy(alpha: $0)! }
             CATransaction.commit()
         }
-        if state.fraction != fraction {
+        let glow = self.glow ?? 0
+        if state.fraction != fraction || state.glow != glow {
             state.fraction = fraction
+            state.glow = glow
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.5)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
             state.mask.strokeEnd = fraction
+            state.haloMask.strokeEnd = fraction
+            state.haloMask.shadowOpacity = Float(glow)
+            state.light.opacity = Float(0.5 * glow)
             CATransaction.commit()
         }
+    }
+
+    /// The halo is the arc's gradient seen through the blurred shadow of a wider arc. Only
+    /// through the shadow: the arc that casts it stands far off to the left.
+    private func layOutGlow(_ state: Coordinator, _ path: CGPath) {
+        let reach = size * 0.25, aside = size * 3
+        state.halo.frame = CGRect(x: -reach, y: -reach, width: size + 2 * reach, height: size + 2 * reach)
+        // The gradient still runs from corner to corner of the arc.
+        let from = reach / (size + 2 * reach)
+        state.halo.startPoint = CGPoint(x: from, y: from)
+        state.halo.endPoint = CGPoint(x: 1 - from, y: 1 - from)
+        state.haloMask.frame = CGRect(x: reach - aside, y: reach, width: size, height: size)
+        state.haloMask.path = path
+        state.haloMask.lineWidth = size * 0.05
+        state.haloMask.shadowRadius = size * 0.06
+        state.haloMask.shadowOffset = CGSize(width: aside, height: 0)
+        state.light.frame = CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: size * -0.45, dy: size * -0.45)
     }
 }

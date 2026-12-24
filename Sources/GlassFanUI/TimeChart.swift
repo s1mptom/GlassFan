@@ -243,6 +243,14 @@ private struct ChartCrosshair: View {
                 }
                 .stroke(Palette.ink.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 .allowsHitTesting(false)
+                ForEach(order.indices, id: \.self) { index in
+                    if let value = ChartSampling.height(of: line(order[index]), at: hoverDate),
+                       let y = proxy.position(forY: value) {
+                        CrosshairDot(color: Palette.color(index))
+                            .position(x: plot.minX + x, y: plot.minY + y)
+                    }
+                }
+                .allowsHitTesting(false)
             }
         }
         .overlay(alignment: readoutOnLeft ? .topLeading : .topTrailing) {
@@ -262,15 +270,30 @@ private struct ChartCrosshair: View {
         }
     }
 
+    private func line(_ series: String) -> [SeriesPoint] { points.filter { $0.series == series } }
+
     private func readout(at date: Date) -> [(String, Color, Double)]? {
         var result: [(String, Color, Double)] = []
         for (index, series) in order.enumerated() {
-            guard let nearest = ChartSampling.nearest(points.filter { $0.series == series }, to: date, gap: gap)
+            guard let nearest = ChartSampling.nearest(line(series), to: date, gap: gap)
             else { continue }
             let label = labels.flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? series
             result.append((label, Palette.color(index), nearest.value))
         }
         return result.isEmpty ? nil : result
+    }
+}
+
+/// Where the crosshair crosses a line, in the line's colour.
+private struct CrosshairDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+            .frame(width: 8, height: 8)
+            .shadow(color: color, radius: 5)
     }
 }
 

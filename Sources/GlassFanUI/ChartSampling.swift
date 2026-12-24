@@ -113,6 +113,40 @@ enum ChartSampling {
         return points.min { distance($0) < distance($1) }.flatMap { distance($0) <= gap / 2 ? $0 : nil }
     }
 
+    /// How high the drawn line stands at a moment, or `nil` where none is drawn: before its
+    /// first reading, past its last, or where the readings had stopped.
+    ///
+    /// The chart's `.monotone` lines are Steffen's cubics (the same as d3's `curveMonotoneX`;
+    /// checked against its pixels, and they agree). Straight between two readings, a dot
+    /// would stand beside a bend.
+    static func height(of line: [SeriesPoint], at date: Date) -> Double? {
+        func apart(_ a: SeriesPoint, _ b: SeriesPoint) -> Double { b.date.timeIntervalSince(a.date) }
+        func rise(_ a: SeriesPoint, _ b: SeriesPoint) -> Double { (b.value - a.value) / apart(a, b) }
+        func slope(at b: SeriesPoint, from a: SeriesPoint, to c: SeriesPoint) -> Double {
+            let before = rise(a, b), after = rise(b, c)
+            guard before * after > 0 else { return 0 }
+            let mean = (before * apart(b, c) + after * apart(a, b)) / apart(a, c)
+            return copysign(min(2 * abs(before), 2 * abs(after), abs(mean)), before)
+        }
+
+        // The plot's edges come back from the chart a hair off the readings that set them.
+        guard let next = line.firstIndex(where: { $0.date.timeIntervalSince(date) > -0.001 }) else { return nil }
+        let b = line[next]
+        if b.date.timeIntervalSince(date) < 0.001 { return b.value }
+        guard next > 0, line[next - 1].segment == b.segment else { return nil }
+        let a = line[next - 1], straight = rise(a, b)
+        let first = next > 1 && line[next - 2].segment == a.segment ? slope(at: a, from: line[next - 2], to: b) : nil
+        let last = next + 1 < line.count && line[next + 1].segment == b.segment
+            ? slope(at: b, from: a, to: line[next + 1]) : nil
+        // An end of the line has a neighbour on one side only, and bends to meet it.
+        let leaving = first ?? (3 * straight - (last ?? straight)) / 2
+        let arriving = last ?? (3 * straight - (first ?? straight)) / 2
+
+        let t = date.timeIntervalSince(a.date) / apart(a, b), u = 1 - t
+        return a.value * u * u * (1 + 2 * t) + b.value * t * t * (1 + 2 * u)
+            + apart(a, b) * t * u * (leaving * u - arriving * t)
+    }
+
     /// The times the chart's grid stands on: whole fives of minutes, or whole minutes
     /// while there are ten of them or fewer.
     ///
