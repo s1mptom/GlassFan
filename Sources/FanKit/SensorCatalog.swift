@@ -813,14 +813,14 @@ public enum SensorCatalog {
 
     /// What to chart on a machine whose sensors are `available`.
     ///
-    /// The known defaults where they exist. Where none do - a chip that names its
-    /// sensors differently - this machine's own: a couple from the CPU and one
-    /// from each of a few other groups, essential ones first, the same choice on
-    /// every launch.
+    /// The known defaults where they exist. Where none of them is the CPU's - a chip
+    /// that names its sensors differently, all but the palm rest and the battery - this
+    /// machine's own: a couple from the CPU and one from each of a few other groups,
+    /// essential ones first, the same choice on every launch.
     public static func trackedDefaults(available: [String]) -> [String] {
         let present = Set(available)
         let known = defaultTracked.filter(present.contains)
-        if !known.isEmpty { return known }
+        if known.contains(where: { info(for: $0).group == .cpu }) { return known }
 
         var byGroup: [SensorGroup: [String]] = [:]
         for key in available.sorted(by: { a, b in

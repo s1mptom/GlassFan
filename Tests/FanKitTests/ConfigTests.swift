@@ -43,6 +43,20 @@ struct ConfigTests {
         }
     }
 
+    @Test("a fan in a mode from a later version is the system's, and keeps the rest of the config")
+    func toleratesModes() throws {
+        let json = #"""
+        {"fans":[{"id":0,"mode":"turbo","fixedRPM":1400,"sensorKeys":["Ts0P"],
+                  "curve":[{"temperature":40,"rpm":0},{"temperature":80,"rpm":3000}]},
+                 {"id":1,"mode":"curve"},{"id":2}],
+         "emergencyTemp":88}
+        """#
+        let cfg = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+        #expect(cfg.fans.map(\.mode) == [.auto, .curve, .auto])
+        #expect(cfg.fans[0].fixedRPM == 1400 && cfg.fans[0].curves[0].curve.points.count == 2)
+        #expect(cfg.emergencyTemp == 88)
+    }
+
     @Test("settings copied to another fan keep their temperatures and scale their speeds")
     func adapts() {
         let from = FanLimits(minRPM: 1499, maxRPM: 5000), to = FanLimits(minRPM: 1499, maxRPM: 6000)
@@ -85,9 +99,11 @@ struct TrackedDefaultsTests {
         #expect(SensorCatalog.trackedDefaults(available: available) == ["TCMz", "TCMb", "TB0T"])
     }
 
-    @Test("where none exist, this machine's own sensors are charted")
+    @Test("where no CPU sensor among them exists, this machine's own are charted")
     func picksFromThisMachine() {
-        let available = ["Tp09", "Tp01", "Tp05", "Tg0f", "TG1d", "Ts0S", "TH0a", "TB1T"]
+        // The palm rest and the battery read the same on every chip here, and are no
+        // reason to leave the CPU and the GPU out.
+        let available = ["Tp09", "Tp01", "Tp05", "Tg0f", "TG1d", "Ts0S", "TH0a", "TB1T", "TB0T", "Ts0P"]
         let chosen = SensorCatalog.trackedDefaults(available: available)
         #expect(!chosen.isEmpty)
         #expect(chosen.allSatisfy(available.contains))

@@ -142,7 +142,9 @@ public struct FanSettings: Codable, Equatable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
-        mode = try c.decodeIfPresent(FanMode.self, forKey: .mode) ?? .auto
+        // A mode from a later version must not cost the user the whole config: the fan is
+        // left to the system.
+        mode = (try? c.decodeIfPresent(FanMode.self, forKey: .mode)) ?? .auto
         fixedRPM = try c.decodeIfPresent(Double.self, forKey: .fixedRPM) ?? 2000
         // Written before curves were grouped: the one curve and its sensors are curve one.
         if let grouped = try c.decodeIfPresent([CurveRule].self, forKey: .curves), !grouped.isEmpty {
