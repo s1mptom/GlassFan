@@ -112,12 +112,13 @@ enum Runtime {
 /// Content that fades and lifts into place, staggered by `delay`.
 struct RiseIn: ViewModifier {
     let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = Runtime.isPreview
 
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 14)
+            .offset(y: shown || reduceMotion ? 0 : 14)
             .onAppear {
                 guard !Runtime.isPreview else { return }
                 // Brisk on purpose. This runs again every time a screen is

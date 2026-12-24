@@ -67,4 +67,23 @@ struct DropListStateTests {
         }
         #expect(worst < 0.5)
     }
+
+    @Test("with Reduce Motion on the drop glides over whole: no tail, no thinning, no bounce")
+    func flightWithoutStretching() {
+        let drop = DropListState()
+        drop.stretches = false
+        drop.engage(at: rows[0])
+        drop.lift.target = 1
+        drop.target = 2
+        var narrowest = CGFloat.infinity, longest: CGFloat = 0, lowest: CGFloat = 0
+        fly(drop, seconds: 0.5) { g in
+            narrowest = min(narrowest, g.head.width)
+            longest = max(longest, abs(g.head.midY - g.tail.midY))
+            lowest = max(lowest, g.head.midY)
+        }
+        #expect(narrowest >= 180)
+        #expect(longest == 0)
+        #expect(lowest <= rows[2].midY + 0.01)
+        #expect(abs(drop.headY.value - rows[2].midY) < 1.5)
+    }
 }

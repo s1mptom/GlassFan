@@ -122,6 +122,7 @@ struct GlassDropList<Row: View>: View {
         drop.onArrival = nil
         drop.onSettled = nil
         if !drop.engaged { drop.engage(at: frame) }
+        drop.stretches = !reduceMotion
         drop.lift.tune(response: reduceMotion ? 0.2 : 0.3, dampingFraction: reduceMotion ? 1 : 0.7)
         drop.lift.target = 1
     }
@@ -203,15 +204,22 @@ final class DropListState {
     /// The size and middle of the row the drop is on or making for.
     @ObservationIgnored private var goalSize: CGSize = .zero
     @ObservationIgnored private var goalMid: CGFloat = 0
+    /// Not with Reduce Motion on: the drop then keeps its row's shape and glides over
+    /// quickly, without a bounce.
+    @ObservationIgnored var stretches = true { didSet { tuneHead() } }
 
     init() {
         // The head leaves first and a little lively; the tail chases it, softer.
-        headY.tune(response: 0.35, dampingFraction: 0.78)
+        tuneHead()
         tailY.tune(response: 0.51, dampingFraction: 0.95)
         headW.tune(response: 0.24, dampingFraction: 0.9)
         headH.tune(response: 0.28, dampingFraction: 0.8)
         tailW.tune(response: 0.28, dampingFraction: 0.9)
         tailH.tune(response: 0.31, dampingFraction: 0.85)
+    }
+
+    private func tuneHead() {
+        headY.tune(response: stretches ? 0.35 : 0.2, dampingFraction: stretches ? 0.78 : 1)
     }
 
     /// Lifts off from a platter sitting on `frame`.
@@ -305,7 +313,7 @@ final class DropListState {
             goalSize = goal.size
             goalMid = goal.midY
             let away = abs(headY.value - goalY)
-            let wanted = min(max((away - 6) / 18, 0), 1)
+            let wanted = stretches ? min(max((away - 6) / 18, 0), 1) : 0
             travel += (wanted - travel) * min(step.dt * 18, 1)
             // Home is home: an easing that only approaches left the tail a hair off its
             // head for a second after every move, and the drop's light read that as

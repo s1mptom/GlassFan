@@ -43,6 +43,7 @@ struct FanDial: View {
     // release builds use.
     private let visibility = WindowVisibility.shared
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var discImage: CGImage?
 
     /// Share of the fan's top speed, not of the span above its minimum: measured from
@@ -173,7 +174,7 @@ struct FanDial: View {
     /// presentation layer and restarts from there, so nothing jumps.
     private var disc: some View {
         SpinningDisc(image: discImage, size: size, degreesPerSecond: spinRate,
-                     paused: spinRate == 0 || !visibility.isVisible)
+                     paused: spinRate == 0 || !visibility.isVisible || reduceMotion)
             .frame(width: size, height: size)
             .task(id: discKey) {
                 let renderer = ImageRenderer(content:
