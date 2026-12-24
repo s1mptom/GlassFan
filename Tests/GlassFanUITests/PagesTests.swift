@@ -69,23 +69,52 @@ struct PagesTests {
         #expect(hottest(76.6, at: 103) == 77)
     }
 
-    @Test("A drag's worth of edits goes to the daemon as a few, the last one included")
-    func pushesAreSpaced() async throws {
+    /// The configs that `edits` has the client send, over a socket of the test's own.
+    private func configsSent(by edits: (DaemonClient) -> Void) async throws -> [AppConfig] {
         var ends: [Int32] = [0, 0]
         try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
         defer { ends.forEach { close($0) } }
         let client = DaemonClient()
         client.apply(.snapshot(reading(at: 100)))
         client.fd = ends[0]
-        for step in 1...50 { client.edit { $0.emergencyTemp = 60 + Double(step) / 2 } }
+        edits(client)
         try await Task.sleep(for: .milliseconds(400))
         var bytes = [UInt8](repeating: 0, count: 1 << 20)
         let count = recv(ends[1], &bytes, bytes.count, MSG_DONTWAIT)
         var buffer = NDJSONDecoderBuffer()
-        let sent = try buffer.append(Data(bytes.prefix(max(count, 0))), as: ClientCommand.self).compactMap {
-            if case .setConfig(let config) = $0 { config.emergencyTemp } else { nil }
+        return try buffer.append(Data(bytes.prefix(max(count, 0))), as: ClientCommand.self).compactMap {
+            if case .setConfig(let config) = $0 { config } else { nil }
         }
-        #expect(sent == [60.5, 85])
+    }
+
+    @Test("A drag's worth of edits goes to the daemon as a few, the last one included")
+    func pushesAreSpaced() async throws {
+        let sent = try await configsSent { client in
+            for step in 1...50 { client.edit { $0.emergencyTemp = 60 + Double(step) / 2 } }
+        }
+        #expect(sent.map(\.emergencyTemp) == [60.5, 85])
+    }
+
+    @Test("A setting changed and changed back is sent both times, past a reading that came between")
+    func changedBack() async throws {
+        let sent = try await configsSent { client in
+            client.edit { $0.emergencyTemp = 70 }
+            client.edit { $0.emergencyTemp = 95 }
+            client.apply(.snapshot(reading(at: 101)))
+            #expect(client.config?.emergencyTemp == 95)
+        }
+        #expect(sent.map(\.emergencyTemp) == [70, 95])
+    }
+
+    @Test("Released fans stay released through an edit made before the next reading")
+    func releaseHolds() async throws {
+        let sent = try await configsSent { client in
+            client.releaseAll()
+            #expect(client.config?.fans.map(\.mode) == [.auto, .auto])
+            client.edit { $0.emergencyTemp = 90 }
+        }
+        #expect(sent.last?.emergencyTemp == 90)
+        #expect(sent.last?.fans.map(\.mode) == [.auto, .auto])
     }
 
     @Test("The window's settings reach the defaults once, when they have rested")

@@ -319,7 +319,9 @@ final class DaemonClient {
             draftConfig = nil
             return
         }
-        if daemonConfig == pending {
+        // With an edit still to be sent, a match is a reading from before the last one went: the
+        // setting was changed and changed back, and the way back has yet to go out.
+        if daemonConfig == pending, !hasUnsent {
             pendingConfig = nil
             pendingSince = nil
             draftConfig = nil
@@ -386,12 +388,12 @@ final class DaemonClient {
         Thread.sleep(forTimeInterval: 0.1)
     }
 
+    /// The modes are changed here too. The daemon answers with its next reading, up to ten
+    /// seconds away, and an edit made before that would have sent the old modes back.
     func releaseAll() {
         if let source { return source.releaseAll() }
         send(.releaseAll)
-        draftConfig = nil
-        pendingConfig = nil
-        pendingSince = nil
+        edit { for index in $0.fans.indices { $0.fans[index].mode = .auto } }
     }
 
     /// Hands over the reading taken while nobody was looking. Called the moment the
