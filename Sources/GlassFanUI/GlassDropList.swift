@@ -25,21 +25,30 @@ struct GlassDropList<Row: View>: View {
     private var measured: Bool { count > 0 && rows.count == count }
 
     var body: some View {
-        DropRefracted(drop: drop, rows: rows, cornerRadius: cornerRadius) {
+        DropRefracted(drop: drop, rows: rows, layer: .labels(middles: rows.map { CGPoint(x: $0.midX, y: $0.midY) })) {
             VStack(spacing: spacing) {
                 ForEach(0..<count, id: \.self) { index in
                     row(index)
-                        // Each row's card goes through the glass with it, as a segmented
-                        // control's track does: the drop pulls the card's lit edge into
-                        // its rim and shows the band inside it. The chosen row is lit
-                        // from under, by the platter.
-                        .background { RowCard(cornerRadius: cornerRadius) }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: {
                             frames[index] = $0
                         }
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        }
+        // The rows' cards go through the glass too, as a segmented control's track does.
+        // The chosen row is lit from under, by the platter.
+        .background(alignment: .topLeading) {
+            DropRefracted(drop: drop, rows: rows, layer: .ground) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(rows.indices, id: \.self) { index in
+                        RowCard(cornerRadius: cornerRadius)
+                            .frame(width: rows[index].width, height: rows[index].height)
+                            .offset(x: rows[index].minX, y: rows[index].minY)
+                    }
+                }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+            }
         }
         .background(alignment: .topLeading) {
             DropGlass(drop: drop, rows: rows, resting: frames[selection], cornerRadius: cornerRadius,
@@ -77,7 +86,6 @@ struct GlassDropList<Row: View>: View {
                     drop.target = DropListMath.owner(of: value.startLocation.y, in: rows)
                     drop.grabOffset = value.startLocation.y - drop.headY.value
                 }
-                drop.pointer = value.location
                 if !drop.dragging {
                     // Only the drop itself is picked up; a drag that starts on another
                     // row is a click on that row.
@@ -121,7 +129,6 @@ struct GlassDropList<Row: View>: View {
     private func flow(from frame: CGRect, to index: Int) {
         begin(from: frame)
         drop.target = index
-        drop.pointer = CGPoint(x: frame.midX, y: frames[index]?.midY ?? frame.midY)
         arrive()
     }
 
@@ -178,7 +185,6 @@ final class DropListState {
     /// Where the pointer holds the head, while it is held.
     @ObservationIgnored var held: CGFloat?
     @ObservationIgnored var grabOffset: CGFloat = 0
-    @ObservationIgnored var pointer: CGPoint = .zero
     /// The row the drop is headed for.
     @ObservationIgnored var target = 0
     /// Bumped by every press, so that a landing or settling left over from an
@@ -220,7 +226,6 @@ final class DropListState {
         headH.jump(to: frame.height)
         tailH.jump(to: frame.height)
         lift.jump(to: 0)
-        pointer = CGPoint(x: frame.midX, y: frame.midY)
         clock.reset()
         engaged = true
     }
@@ -239,8 +244,6 @@ final class DropListState {
         func size(_ spring: LensSpring, _ whole: CGFloat) -> CGFloat {
             whole + (spring.value - whole) * t
         }
-        // The row's own size, not grown past it as the segmented drop grows past its
-        // track: grown, it read as a drop over a frame rather than the frame lifting.
         // Grown as it lifts: a drop of glass stands past the platter it rose from.
         let grow = Self.grow * min(up, 1)
         func box(_ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
@@ -257,11 +260,12 @@ final class DropListState {
         return DropGeometry(
             head: head,
             tail: tail,
-            cornerRadius: rowRadius + (DropListMath.cornerRadius(rest: rowRadius, speed: speed) - rowRadius) * t,
+            cornerRadius: rowRadius + grow + (DropListMath.cornerRadius(rest: rowRadius, speed: speed) - rowRadius) * t,
             neck: abs(head.midY - tail.midY) > 2 ? thickness * 0.3 : 0,
             lift: up,
-            motion: min(max(headY.velocity / 1200, -1), 1),
-            maxMagnification: 1.08)
+            // Less than a segment's tenth: a row is written on up to its edges, and grown
+            // that much its badge and its plus end up on the glass's rim.
+            maxMagnification: 1.03)
     }
 
     /// Brings the springs up to `time`, once a frame - see `FrameClock`.
@@ -330,24 +334,19 @@ final class DropListState {
 
 // MARK: - Parts
 
-/// The rows, refracted where the drop is. A view of its own so that the drop moving
-/// re-draws this and not the rows inside it.
+/// One layer of the list, refracted where the drop is. A view of its own so that the drop
+/// moving re-draws this and not what is inside it.
 private struct DropRefracted<Content: View>: View {
     let drop: DropListState
     let rows: [CGRect]
-    let cornerRadius: CGFloat
+    let layer: GlassDropRefraction.Layer
     @ViewBuilder let content: Content
 
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: !drop.engaged)) { context in
-            // A row's text starts at its left, so it grows from there: grown about the
-            // drop's middle it slid a few points into the card's edge, where the glass
-            // stops growing anything so that the card's corners stay round, and was cut.
             content.modifier(GlassDropRefraction(geometry: drop.engaged
                                                      ? drop.geometry(at: context.date, rows: rows) : nil,
-                                                 reach: CGSize(width: 48, height: 48),
-                                                 tracks: rows, trackRadius: cornerRadius,
-                                                 anchors: rows.first.map { [$0.minX] } ?? []))
+                                                 layer: layer))
         }
     }
 }
@@ -472,7 +471,7 @@ private struct DropLight: View {
         if drop.engaged {
             TimelineView(.animation) { context in
                 let geometry = drop.geometry(at: context.date, rows: rows)
-                GlassDropLight(geometry: geometry, pointer: drop.pointer, size: size)
+                GlassDropLight(geometry: geometry, size: size)
             }
         }
     }
@@ -498,7 +497,6 @@ extension GlassDropList {
         drop.lift.jump(to: 1)
         drop.headY.velocity = 600
         drop.tailY.velocity = 380
-        drop.pointer = CGPoint(x: to.midX, y: to.midY)
         drop.frozen = true
         self._drop = State(initialValue: drop)
     }

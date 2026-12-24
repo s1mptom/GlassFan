@@ -130,17 +130,20 @@ struct FanDial: View {
     /// without. A `strokeEnd` on a shape layer animates on the render server
     /// and costs the process nothing after the write.
     private var arc: some View {
-        ArcLayer(size: size, fraction: fraction,
-                 colors: arcColors.map { $0.cgColor })
+        ArcLayer(size: size, fraction: fraction, colors: arcColors)
             .frame(width: size, height: size)
     }
 
-    private var arcColors: [NSColor] {
-        if alert { return [NSColor(Palette.critical), NSColor(Palette.critical)] }
-        return controlled
-            ? [NSColor(Palette.calm), NSColor(Palette.series[2])]
-            : [NSColor(Palette.ink).withAlphaComponent(0.42),
-               NSColor(Palette.ink).withAlphaComponent(0.42)]
+    /// Resolved against the dial's own scheme. A layer takes plain colours, and asked for
+    /// one with no scheme given, an adaptive colour answers for the system's appearance:
+    /// on a light window over dark macOS the arc came out white on white.
+    private var arcColors: [CGColor] {
+        let colors = alert ? [Palette.critical, Palette.critical]
+            : controlled ? [Palette.calm, Palette.series[2]]
+            : [Palette.ink.opacity(0.42), Palette.ink.opacity(0.42)]
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        return colors.map { $0.resolve(in: environment).cgColor }
     }
 
     /// What the disc looks like at this speed step, as a key for the render.

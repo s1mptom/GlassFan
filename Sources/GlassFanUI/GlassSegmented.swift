@@ -2,14 +2,12 @@ import SwiftUI
 
 /// Segmented control whose selection is a drop of glass you can pick up.
 ///
-/// At rest the selection is a glass platter under its label. Press anywhere on the
-/// control and the platter lifts into a lens - larger than the track, magnifying
-/// what is under it - which follows the pointer, stretches with speed, and on
-/// release glides to the nearest segment and settles back into a platter. This is
-/// the lens iOS 26 gives its segmented controls and tab bars; macOS gives it only
-/// to sliders and switches, and not as anything an app can borrow, so it is built
-/// here: system glass for the body, a Metal shader for the refraction, and the
-/// light on it painted.
+/// macOS 27 has one: a picker in the `.tabs` style, which is what this is there. On
+/// macOS 26 nothing an app can use lifts that drop, so it is built here to the same
+/// recipe - see `GlassLens.metal`: system glass for the platter, a Metal shader for the
+/// drop. At rest the selection is a platter under its label. Press anywhere on the
+/// control and it lifts into a lens larger than the track, which follows the pointer,
+/// stretches with speed, and on release glides to the nearest segment and settles back.
 ///
 /// Every segment keeps the same width whatever is selected, and the label weight
 /// never changes with selection - both used to resize the control under the pointer.
@@ -21,12 +19,15 @@ struct GlassSegmented<Value: Hashable>: View {
 
     let items: [Item]
     @Binding var selection: Value
-    /// nil lets each segment size to its own label, as in the design.
+    /// nil lets the segments size to their labels, as in the design.
     var segmentWidth: CGFloat? = 96
     var fontSize: CGFloat = 12.5
     /// Segments share the available width equally, so the control fills the row
     /// it sits in - the menu bar panel's mode switch spans the panel this way.
     var fills = false
+    /// The system's picker sets its platter in evenly from its track only at the size that
+    /// belongs to the place: large in a window, extra large in a toolbar.
+    var systemSize: ControlSize = .large
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -44,14 +45,53 @@ struct GlassSegmented<Value: Hashable>: View {
     private var measured: Bool { frames.count == items.count }
 
     var body: some View {
-        // The track's outline goes through the lens with the labels, so the drop
-        // bends it where the two cross; its fill stays under the platter.
-        LensRefracted(lens: lens, band: band, track: track, anchors: anchors, trackRadius: trackRadius) {
-            labels
-                .padding(3)
-                // The ground goes through the lens with the labels, so the drop bends
-                // the track's own edges where its rim crosses them.
-                .background { AppleTrack(light: colorScheme == .light) }
+        #if compiler(>=6.4)
+        if #available(macOS 27, *), Self.isSystems {
+            systemTabs
+        } else {
+            ownTabs
+        }
+        #else
+        ownTabs
+        #endif
+    }
+
+    /// Whether this is the system's control. The style is the macOS 27 SDK's: built with
+    /// Xcode 26, the app has its own drop on either system. GLASSFAN_OWN_DROP=1 shows the
+    /// app's own on a Mac that has the system's.
+    static var isSystems: Bool {
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+            return ProcessInfo.processInfo.environment["GLASSFAN_OWN_DROP"] != "1"
+        }
+        #endif
+        return false
+    }
+
+    #if compiler(>=6.4)
+    @available(macOS 27, *)
+    private var systemTabs: some View {
+        Picker(selection: $selection) {
+            ForEach(items.indices, id: \.self) { index in
+                Text(items[index].title).tag(items[index].value)
+            }
+        } label: { EmptyView() }
+        .labelsHidden()
+        .pickerStyle(.tabs)
+        .controlSize(systemSize)
+        .buttonSizing(fills || segmentWidth != nil ? .flexible : .automatic)
+        .frame(width: fills ? nil : segmentWidth.map { $0 * CGFloat(items.count) })
+    }
+    #endif
+
+    private var ownTabs: some View {
+        LensRefracted(lens: lens, band: band, layer: .labels(middles: middles)) {
+            labels.padding(3)
+        }
+        .background {
+            LensRefracted(lens: lens, band: band, layer: .ground) {
+                AppleTrack(light: colorScheme == .light)
+            }
         }
         .background(alignment: .topLeading) {
             LensBackground(lens: lens, band: band, resting: frames[selectedIndex], selectedIndex: selectedIndex)
@@ -94,17 +134,9 @@ struct GlassSegmented<Value: Hashable>: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.88), value: selection)
     }
 
-    /// The track the labels sit in, in the row's own space: the labels and the 3pt
-    /// round them.
-    private var track: CGRect {
-        CGRect(x: 0, y: 0, width: rowSize.width + 3, height: rowSize.height + 3)
-    }
-
-    private var trackRadius: CGFloat { track.height / 2 }
-
-    /// The labels' middles, which each grow about under the drop.
-    private var anchors: [CGFloat] {
-        items.indices.compactMap { frames[$0]?.midX }
+    /// The labels' middles, which each grows about under the drop.
+    private var middles: [CGPoint] {
+        items.indices.compactMap { frames[$0].map { CGPoint(x: $0.midX, y: $0.midY) } }
     }
 
     /// The segments' vertical extent, which the lens and platter share.
@@ -157,7 +189,6 @@ struct GlassSegmented<Value: Hashable>: View {
                     lens.width.tune(response: 0.2, dampingFraction: 0.9)
                 }
                 let x = track(value.location.x)
-                lens.pointer = value.location.x
                 lens.x.target = x
                 lens.width.target = width(at: x)
             }
@@ -202,7 +233,6 @@ struct GlassSegmented<Value: Hashable>: View {
         lens.width.tune(response: response, dampingFraction: 1)
         lens.x.target = frame.midX
         lens.width.target = frame.width
-        lens.pointer = frame.midX
     }
 
     /// Makes the choice, then lets the drop settle back into a platter.
@@ -261,9 +291,6 @@ final class LensState {
     @ObservationIgnored var width = LensSpring()
     @ObservationIgnored var lift = LensSpring()
     @ObservationIgnored var stretch = LensSpring()
-    /// Where the pointer is along the row. The glow inside the lens sits here, so
-    /// it leads the lens as the lens catches up with the pointer.
-    @ObservationIgnored var pointer: CGFloat = 0
     @ObservationIgnored var stretches = true
 
     @ObservationIgnored var pressing = false
@@ -287,7 +314,6 @@ final class LensState {
         width.jump(to: frame.width)
         lift.jump(to: 0)
         stretch.jump(to: 0)
-        pointer = frame.midX
         clock.reset()
         engaged = true
     }
@@ -295,8 +321,7 @@ final class LensState {
     func geometry(at date: Date, band: CGRect) -> LensGeometry {
         advance(to: date.timeIntervalSinceReferenceDate)
         return LensGeometry(centreX: x.value, width: width.value, lift: max(lift.value, 0),
-                            stretch: stretch.value, grow: CGSize(width: LensTuning.shared.growX, height: LensTuning.shared.growY),
-                            motion: min(max(x.velocity / 1200, -1), 1), band: band)
+                            stretch: stretch.value, band: band)
     }
 
     /// Brings the springs up to `time`, once a frame - see `FrameClock`.
@@ -330,20 +355,18 @@ final class LensState {
     }
 }
 
-/// The labels, refracted where the lens is. A view of its own so that the lens
-/// moving re-draws this and not the labels inside it.
+/// One layer of the control, refracted where the lens is. A view of its own so that the
+/// lens moving re-draws this and not what is inside it.
 private struct LensRefracted<Content: View>: View {
     let lens: LensState
     let band: CGRect
-    let track: CGRect
-    let anchors: [CGFloat]
-    let trackRadius: CGFloat
+    let layer: GlassDropRefraction.Layer
     @ViewBuilder let content: Content
 
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: !lens.engaged)) { context in
             content.modifier(GlassDropRefraction(geometry: lens.engaged ? lens.geometry(at: context.date, band: band).drop : nil,
-                                                 tracks: [track], trackRadius: trackRadius, anchors: anchors))
+                                                 layer: layer))
         }
     }
 }
@@ -364,11 +387,9 @@ private struct LensBackground: View {
         if lens.engaged {
             TimelineView(.animation) { context in
                 let geometry = lens.geometry(at: context.date, band: band)
-                let base = geometry.base
-                let rect = geometry.rect
                 // The platter fades as the drop lifts out of it: under Apple's lifted
                 // drop there is only the ground and the rim.
-                platter(base).opacity(1 - min(geometry.lift, 1))
+                platter(geometry.base).opacity(1 - min(geometry.lift, 1))
             }
         } else if let resting {
             platter(resting)
@@ -378,7 +399,7 @@ private struct LensBackground: View {
 
     private func platter(_ rect: CGRect) -> some View {
         Color.clear
-            .glassEffect(.regular, in: .rect(cornerRadius: 9, style: .continuous))
+            .glassEffect(.regular, in: .capsule)
             .frame(width: rect.width, height: rect.height)
             .offset(x: rect.minX, y: rect.minY)
     }
@@ -392,10 +413,7 @@ private struct LensOverlay: View {
     var body: some View {
         if lens.engaged {
             TimelineView(.animation) { context in
-                let geometry = lens.geometry(at: context.date, band: band)
-                GlassDropLight(geometry: geometry.drop,
-                               pointer: CGPoint(x: lens.pointer, y: geometry.rect.midY),
-                               size: rowSize)
+                GlassDropLight(geometry: lens.geometry(at: context.date, band: band).drop, size: rowSize)
             }
         }
     }
@@ -407,11 +425,9 @@ struct LensGeometry: Equatable {
     var width: CGFloat
     var lift: CGFloat
     var stretch: CGFloat
-    /// How far past the platter the drop stands when up: 4pt past the track.
-    var grow = CGSize(width: 12, height: 10)
-    /// Horizontal speed, -1...1: the light on the glass swings with it and its
-    /// colours part further.
-    var motion: CGFloat = 0
+    /// How far past its platter Apple's drop stands when up, on every side: 4-5pt past
+    /// the track above and below, 8-10pt past the platter at the ends.
+    static let grow = CGSize(width: 9, height: 7.5)
     /// The segments' vertical extent: the platter's top and height.
     var band: CGRect
 
@@ -422,15 +438,13 @@ struct LensGeometry: Equatable {
 
     /// The lens itself: grown past the track as it lifts, drawn out as it moves.
     var rect: CGRect {
-        // Past the track by 4pt, as Apple's drop stands past its track; the base is
-        // the platter, 3pt inside the track.
-        let grown = base.insetBy(dx: -grow.width * lift, dy: -grow.height * lift)
+        let grown = base.insetBy(dx: -Self.grow.width * lift, dy: -Self.grow.height * lift)
         let w = grown.width * (1 + stretch), h = grown.height * (1 - stretch * 0.5)
         return CGRect(x: grown.midX - w / 2, y: grown.midY - h / 2, width: w, height: h)
     }
 
     /// The lens as the shared glass draws it: a capsule.
-    var drop: DropGeometry { .capsule(rect, lift: lift, motion: motion) }
+    var drop: DropGeometry { .capsule(rect, lift: lift) }
 }
 
 // MARK: - Previews
@@ -445,7 +459,6 @@ extension GlassSegmented {
         lens.x.jump(to: x)
         lens.width.jump(to: width)
         lens.lift.jump(to: 1)
-        lens.pointer = x
         lens.engaged = true
         self._lens = State(initialValue: lens)
     }

@@ -57,9 +57,9 @@ func withoutImplicitAnimation(_ change: () -> Void) {
 
 /// Hands out one step of time per display frame, however many views ask for it.
 ///
-/// A drop is drawn by three views - the glass under the content, the refraction, the
-/// light over it - and each asks for the frame it is drawing. Their timelines hand
-/// them times up to 3 ms apart within one frame; stepped to each, the three parts
+/// A drop is drawn by several views - the platter under the content, the refraction of
+/// each layer of it, the light on top - and each asks for the frame it is drawing. Their timelines hand
+/// them times up to 3 ms apart within one frame; stepped to each, the parts
 /// were drawn a point or two apart, by a different amount every frame, and a fast drop
 /// shimmered. The first to ask in a frame steps the springs; the others, arriving
 /// within a few milliseconds, get the same drop.
@@ -97,12 +97,10 @@ struct DropGeometry: Equatable {
     var neck: CGFloat = 0
     /// 0 for a platter at rest, 1 for the drop fully up.
     var lift: CGFloat
-    /// Speed along the way it moves, -1...1: the light swings and the colours part with it.
-    var motion: CGFloat = 0
     var maxMagnification: CGFloat = 1.1
 
-    static func capsule(_ rect: CGRect, lift: CGFloat, motion: CGFloat) -> DropGeometry {
-        DropGeometry(head: rect, tail: rect, cornerRadius: rect.height / 2, lift: lift, motion: motion)
+    static func capsule(_ rect: CGRect, lift: CGFloat) -> DropGeometry {
+        DropGeometry(head: rect, tail: rect, cornerRadius: rect.height / 2, lift: lift)
     }
 
     var bounds: CGRect { head.union(tail) }
@@ -145,12 +143,16 @@ struct DropGeometry: Equatable {
         return shape
     }
 
-    /// The shape as the shaders take it: head, tail, corner radius, neck.
-    fileprivate var shaderShape: [Shader.Argument] {
+    /// The drop as the shaders take it: head, tail, corner radius, neck, lift - and how
+    /// light the window under it is. A shader sees the content and not the window, whose
+    /// glass is dark or light with the scheme, near enough for a rim a few points wide.
+    fileprivate func shaderArguments(on scheme: ColorScheme) -> [Shader.Argument] {
         [.float4(head.minX, head.minY, head.width, head.height),
          .float4(tail.minX, tail.minY, tail.width, tail.height),
          .float(cornerRadius),
-         .float(neck)]
+         .float(neck),
+         .float(min(lift, 1)),
+         .float(scheme == .light ? 0.93 : 0.15)]
     }
 }
 
@@ -171,21 +173,18 @@ struct DropOutline: Shape {
 /// layer effect renders the view offscreen, and a resting control has no business
 /// paying for that.
 struct GlassDropRefraction: ViewModifier {
+    /// Glass bends the two layers of a control differently - see `GlassLens.metal` - so
+    /// each goes through it by itself, the ground under the labels.
+    enum Layer {
+        /// The control's track, a list's cards.
+        case ground
+        /// What is written on it, and the middles its labels grow about.
+        case labels(middles: [CGPoint])
+    }
+
     @Environment(\.colorScheme) private var colorScheme
     let geometry: DropGeometry?
-    /// How far the shader may reach for what it shows. By default worked out from the
-    /// drop each frame; a control whose drop is large gives a fixed one, because a
-    /// reach that changes as the effect switches off came out as one frame of the
-    /// content drawn out of place.
-    var reach: CGSize? = nil
-    /// The tracks under the drop, in the content's coordinates, and their corner
-    /// radius - a segmented control's one, a list's rows: the band just inside each
-    /// edge is the track's, seen through the glass, and labels grow only well inside.
-    var tracks: [CGRect] = []
-    var trackRadius: CGFloat = 0
-    /// Where the labels under the drop have their middles, along x: each grows about
-    /// its own. None for content that grows about the drop's middle.
-    var anchors: [CGFloat] = []
+    let layer: Layer
 
     /// Room around the content for the parts of the drop that reach past it: it
     /// stands taller than the row it sits on, and draws out when it moves.
@@ -195,29 +194,19 @@ struct GlassDropRefraction: ViewModifier {
         if let library = LensShaders.library {
             let geometry = (geometry ?? DropGeometry(head: .zero, tail: .zero, cornerRadius: 0, lift: 0))
                 .offsetBy(dx: room, dy: room)
-            let bounds = geometry.bounds
-            let thick = min(geometry.head.width, geometry.head.height, geometry.tail.width, geometry.tail.height)
-            let trackFloats = Self.floats(tracks, room: room)
-            let anchorFloats: [Float] = (anchors.isEmpty ? [bounds.midX - room] : anchors).map { Float($0 + room) }
             content
                 .padding(room)
                 .layerEffect(
-                    Shader(function: ShaderFunction(library: library, name: "glassLens"),
-                           arguments: geometry.shaderShape + [
+                    Shader(function: ShaderFunction(library: library, name: name),
+                           arguments: geometry.shaderArguments(on: colorScheme) + [
+                               .floatArray(middles),
                                .float(geometry.magnification),
-                               .float(min(geometry.lift, 1)),
-                               .float(geometry.motion),
-                               // The ink follows the scheme: dark labels in light mode.
-                               .float(colorScheme == .light ? 1 : 0),
-                           ] + LensTuning.shared.lensArguments(light: colorScheme == .light) + [
-                               .floatArray(trackFloats),
-                               .float(trackRadius),
-                               .floatArray(anchorFloats),
                            ]),
-                    // How far the drop reaches for what it shows: the magnified body,
-                    // the bend of the rim, and the reflection beside it.
-                    maxSampleOffset: reach ?? CGSize(width: bounds.width * 0.3 + thick + 8,
-                                                     height: bounds.height * 0.3 + thick + 8),
+                    // How far the glass reaches for what it shows: the bevels, the parted
+                    // colours, a grown row's far end. The same every frame - a reach that
+                    // changed as the effect switched off came out as one frame of the
+                    // content drawn out of place.
+                    maxSampleOffset: CGSize(width: 48, height: 48),
                     isEnabled: geometry.isVisible
                 )
                 .padding(-room)
@@ -225,50 +214,39 @@ struct GlassDropRefraction: ViewModifier {
             content
         }
     }
-}
 
-extension GlassDropRefraction {
-    /// The tracks as the shader takes them, four floats each, moved by `room`; one
-    /// empty track for none, since the shader wants an array to read.
-    static func floats(_ tracks: [CGRect], room: CGFloat) -> [Float] {
-        guard !tracks.isEmpty else { return [0, 0, 0, 0] }
-        var out: [Float] = []
-        for track in tracks {
-            out += [Float(track.minX + room), Float(track.minY + room), Float(track.width), Float(track.height)]
+    private var name: String {
+        switch layer {
+        case .ground: "glassGround"
+        case .labels: "glassLabels"
         }
-        return out
+    }
+
+    /// Two floats for each middle; the shader wants an array to read, so never none.
+    private var middles: [Float] {
+        guard case .labels(let middles) = layer, !middles.isEmpty else { return [0, 0] }
+        return middles.flatMap { [Float($0.x + room), Float($0.y + room)] }
     }
 }
 
-/// The drop's hairline and its shadow: the dark its glass cannot draw itself.
-///
-/// A colour effect of its own, over the refracted content rather than part of it -
-/// SwiftUI composites a layer effect's translucent output twice over a band of the
-/// layer wherever it may sample far afield, and a translucent edge came out as a
-/// stripe across the drop.
+/// The light on the drop, its dark ends and its shadow, over the content and the window
+/// alike: where the drop stands past its track there is nothing in the content to light.
 struct GlassDropLight: View {
     @Environment(\.colorScheme) private var colorScheme
     let geometry: DropGeometry
-    /// Where the pointer is, in the same coordinates as `geometry`. Kept for callers
-    /// that still hand it over; the glass no longer blooms under it.
-    var pointer: CGPoint = .zero
     /// The area the drop moves over, in the same coordinates as `geometry`.
     let size: CGSize
 
     /// Room around the area for what reaches past it: the shadow, most of all.
-    private let margin: CGFloat = 24
+    private let margin: CGFloat = 32
 
     var body: some View {
         if geometry.isVisible, let library = LensShaders.library {
-            let drop = geometry.offsetBy(dx: margin, dy: margin)
             Rectangle()
                 .fill(.white)
                 .colorEffect(Shader(function: ShaderFunction(library: library, name: "glassLight"),
-                                    arguments: drop.shaderShape + [
-                                        .float(min(drop.lift, 1)),
-                                        .float(drop.motion),
-                                        .float(colorScheme == .light ? 1 : 0),
-                                    ] + LensTuning.shared.lightArguments(light: colorScheme == .light)))
+                                    arguments: geometry.offsetBy(dx: margin, dy: margin)
+                                        .shaderArguments(on: colorScheme)))
                 .frame(width: size.width + margin * 2, height: size.height + margin * 2)
                 .offset(x: -margin, y: -margin)
                 .allowsHitTesting(false)
@@ -313,7 +291,7 @@ enum LensShaders {
     }
     .overlay(alignment: .topLeading) {
         GlassDropLight(geometry: DropGeometry(head: head, tail: tail, cornerRadius: 14, lift: 1),
-                       pointer: CGPoint(x: head.midX, y: head.midY), size: CGSize(width: 184, height: 200))
+                       size: CGSize(width: 184, height: 200))
     }
     .padding(30)
     .background(Color(red: 0.12, green: 0.14, blue: 0.19))

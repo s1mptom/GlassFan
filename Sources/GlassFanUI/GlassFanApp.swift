@@ -8,6 +8,12 @@ public struct GlassFanApp: App {
 
     public init() {
         Self.carryOverMacFansDefaults()
+        // Opening the app opens its window, whether or not it was closed when the app last
+        // quit. macOS restores "no windows" as faithfully as it does windows, and then there
+        // was no client either, which the window's task starts, so the menu bar had nothing
+        // to show. The window's place and size are kept apart from this.
+        UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
+        LaunchAtLogin.noteLaunch()
         // Lets a screenshot or a test open straight onto one screen, by seeding the
         // same stored value the window restores from.
         if let tab = ProcessInfo.processInfo.environment["GLASSFAN_TAB"],
@@ -44,7 +50,12 @@ public struct GlassFanApp: App {
     private static func sayGoodbyeOnQuit(_ client: DaemonClient) {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { _ in MainActor.assumeIsolated { client.sayGoodbye() } }
+        ) { _ in
+            MainActor.assumeIsolated {
+                WindowState.shared.save()
+                client.sayGoodbye()
+            }
+        }
     }
 
     public var body: some Scene {
@@ -57,7 +68,11 @@ public struct GlassFanApp: App {
                     client.start()
                     installer.refresh()
                     Self.sayGoodbyeOnQuit(client)
-                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    if LaunchAtLogin.openedApp {
+                        await LaunchAtLogin.putWindowAway()
+                    } else {
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                    }
                     // Measurement hook: what the app costs with its window closed
                     // can only be measured with the window closed, and nothing
                     // in this environment can press the close button.
@@ -142,8 +157,11 @@ extension MenuBarLabel {
     /// the digits are fixed-width and the number keeps the width of its widest likely
     /// value, so it changes in place. A template, so the menu bar colours it as it
     /// would its own text.
+    @MainActor private static var last: (symbol: String, temperature: String?, image: NSImage)?
+
     @MainActor
     static func render(symbol: String, temperature: String?) -> NSImage {
+        if let last, last.symbol == symbol, last.temperature == temperature { return last.image }
         let size = NSFont.menuBarFont(ofSize: 0).pointSize
         let content = HStack(spacing: 4) {
             Image(systemName: symbol)
@@ -159,6 +177,7 @@ extension MenuBarLabel {
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = true
+        last = (symbol, temperature, image)
         return image
     }
 }
@@ -201,15 +220,13 @@ enum Screen: String, CaseIterable, Identifiable {
 }
 
 /// The View menu, which is also what gives the tabs their Command-1..4 shortcuts.
-/// It reaches the window through the same stored value the window itself binds to,
+/// It reaches the window through the same value the window itself binds to,
 /// so the menu and the segmented control can never disagree.
 struct ScreenCommands: View {
-    @AppStorage(Screen.storageKey) private var screen: Screen = .overview
-
     var body: some View {
         ForEach(Array(Screen.allCases.enumerated()), id: \.element) { index, item in
             Button {
-                screen = item
+                WindowState.shared.screen = item
             } label: {
                 Label(item.title, systemImage: item.symbol)
             }
@@ -220,15 +237,11 @@ struct ScreenCommands: View {
 
 struct MainWindow: View {
     @Environment(DaemonClient.self) private var client
-    @AppStorage(GlassStyle.frostKey) private var frost = GlassStyle.defaultFrost
+
     /// The scheme follows the tone alone: the frosting is lightness-neutral, so
     /// it cannot change which way the ink has to go.
-    @AppStorage(GlassStyle.tintKey) private var tint = GlassStyle.defaultTint
-    /// Remembered between launches, so the app reopens where it was left.
-    @AppStorage(Screen.storageKey) private var screen: Screen = .overview
-
     private var scheme: ColorScheme {
-        GlassStyle.isLight(tint: tint) ? .light : .dark
+        GlassStyle.isLight(tint: WindowState.shared.tint) ? .light : .dark
     }
 
     var body: some View {
@@ -236,7 +249,7 @@ struct MainWindow: View {
             GlassBackground()
             content
         }
-        .background(WindowConfigurator(blurRadius: WindowBlur.radius(for: frost)))
+        .background(WindowConfigurator(blurRadius: WindowBlur.radius(for: WindowState.shared.frost)))
         // Both, and they do different jobs. `preferredColorScheme` travels up to the
         // window and settles its chrome; only writing the environment value settles
         // the scheme the content is drawn against, which is what decides where
@@ -247,47 +260,44 @@ struct MainWindow: View {
     }
 
     private var content: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch screen {
-                case .overview: OverviewView()
-                case .fans:     FansView()
-                case .sensors:  SensorsView()
-                case .settings: SettingsView()
-                }
+        ScreenPages()
+            // The tabs and the connection status sit in the window's own toolbar row,
+            // level with the traffic lights, rather than in a row of their own under an
+            // empty title bar.
+            .toolbar {
+                // The system's tabs have the toolbar's glass for their track; the app's own
+                // bring one along.
+                ToolbarItem(placement: .principal) { ScreenTabs() }
+                    .sharedBackgroundVisibility(GlassSegmented<Screen>.isSystems ? .automatic : .hidden)
+                ToolbarItem(placement: .primaryAction) { status }
+                    .sharedBackgroundVisibility(.hidden)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // The outgoing screen used to vanish on the same frame the selector
-            // started moving. It fades instead, so the selector's glide and the
-            // change of content read as one movement. Short: the incoming screen
-            // has its own entrance to get on with.
-            .id(screen)
-            .transition(.opacity.animation(.easeInOut(duration: 0.16)))
-        }
-        // The tabs and the connection status sit in the window's own toolbar row,
-        // level with the traffic lights, rather than in a row of their own under an
-        // empty title bar.
-        .toolbar {
-            ToolbarItem(placement: .principal) { tabs }
-                .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .primaryAction) { status }
-                .sharedBackgroundVisibility(.hidden)
-        }
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-    }
-
-    private var tabs: some View {
-        GlassSegmented(
-            items: Screen.allCases.map { .init(value: $0, title: $0.title) },
-            selection: $screen,
-            segmentWidth: nil
-        )
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
     private var status: some View {
         ConnectionStatus()
             .modifier(OnPageMargin())
     }
+}
+
+private struct ScreenTabs: View {
+    var body: some View {
+        GlassSegmented(
+            items: Screen.allCases.map { .init(value: $0, title: $0.title) },
+            selection: Bindable(WindowState.shared).screen,
+            segmentWidth: GlassSegmented<Screen>.isSystems ? Self.tabWidth : nil,
+            systemSize: .extraLarge
+        )
+    }
+
+    /// Left to itself in a toolbar, the system's picker cuts its segments down until the
+    /// longest title has seven points a side, half of what it leaves in a window.
+    private static let tabWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = Screen.allCases.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return ceil(widest) + 32
+    }()
 }
 
 /// Ends a toolbar item on the page's margin, level with the cards' right edges. The

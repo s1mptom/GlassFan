@@ -23,12 +23,19 @@ struct CurveEditor: View {
     /// Drawn instead of the SMC's advertised minimum, because it is the one a curve
     /// drawn below is really going to meet.
     var learnedFloor: Double? = nil
-    var onCommit: () -> Void
 
     /// For previews: a point to show the readout for, as if the pointer were on it.
     var highlighted: Int? = nil
 
-    private let tempRange: ClosedRange<Double> = 30...100
+    /// Fitted to all the curves, and held still while a point is dragged: an axis that
+    /// moved under the pointer would take the point with it.
+    private var axis: CurveAxis {
+        heldAxis ?? CurveAxis(showing: curves.flatMap { $0.curve.points.map(\.temperature) } + readings)
+    }
+    private var tempRange: ClosedRange<Double> { axis.range }
+    /// The coldest and hottest the curves' sensors have stood while this has been open. They
+    /// widen the axis and never narrow it back, or a processor at work would have it hopping.
+    @State private var readings: [Double] = []
 
     /// The edited curve. Read and written through `curves`, so everything that shaped
     /// the one curve this editor used to have now shapes whichever is chosen.
@@ -42,6 +49,9 @@ struct CurveEditor: View {
 
     private var numbered: Bool { curves.count > 1 }
     @State private var dragging: Int?
+    @State private var heldAxis: CurveAxis?
+    /// The point under the glass: the one being dragged, and for a moment after.
+    @State private var lens: Int?
     @State private var hovered: Int?
     @State private var readoutSize = CGSize(width: 150, height: 40)
 
@@ -59,9 +69,18 @@ struct CurveEditor: View {
                               height: max(geometry.size.height - 52, 10))
 
             ZStack(alignment: .topLeading) {
-                grid(in: plot)
-                minimumGuide(in: plot)
-                curveShape(in: plot)
+                // A dragged point is a drop of glass, as a slider's knob is while it is
+                // held: the lines under it are seen through it.
+                ZStack(alignment: .topLeading) {
+                    grid(in: plot)
+                    minimumGuide(in: plot)
+                    curveShape(in: plot)
+                }
+                .modifier(PointLens(lift: dragging == nil ? 0 : 1,
+                                    at: lens.flatMap { curve.points.indices.contains($0) ? position(curve.points[$0], in: plot) : nil }
+                                        ?? .zero,
+                                    size: geometry.size))
+                .animation(.spring(response: 0.22, dampingFraction: 0.8), value: dragging == nil)
                 guides(in: plot)
                 curvePositions(in: plot)
                 liveMarker(in: plot)
@@ -70,11 +89,15 @@ struct CurveEditor: View {
                 axisLabels(in: plot)
                 readout(in: plot)
             }
+            .onChange(of: curveTemps, initial: true) {
+                let seen = readings + curveTemps.compactMap { $0 }
+                let extremes = [seen.min(), seen.max()].compactMap { $0 }
+                if extremes != readings { readings = extremes }
+            }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { location in
                 guard plot.contains(location) else { return }
                 curve.addPoint(point(from: location, in: plot))
-                onCommit()
             }
         }
     }
@@ -91,8 +114,9 @@ struct CurveEditor: View {
     private func point(from location: CGPoint, in plot: CGRect) -> CurvePoint {
         let ratioX = min(max((location.x - plot.minX) / plot.width, 0), 1)
         let ratioY = min(max((plot.maxY - location.y) / plot.height, 0), 1)
+        let temperature = tempRange.lowerBound + ratioX * (tempRange.upperBound - tempRange.lowerBound)
         return CurvePoint(
-            temperature: (tempRange.lowerBound + ratioX * (tempRange.upperBound - tempRange.lowerBound)).rounded(),
+            temperature: (temperature / CurveAxis.snap).rounded() * CurveAxis.snap,
             rpm: (ratioY * limits.maxRPM).rounded()
         )
     }
@@ -102,7 +126,7 @@ struct CurveEditor: View {
     private func grid(in plot: CGRect) -> some View {
         Canvas { context, _ in
             let line = Palette.ink.opacity(0.05)
-            for temperature in stride(from: 40.0, through: 100.0, by: 20.0) {
+            for temperature in axis.ticks {
                 let x = position(CurvePoint(temperature: temperature, rpm: limits.minRPM), in: plot).x
                 context.stroke(Path { $0.move(to: CGPoint(x: x, y: plot.minY))
                                       $0.addLine(to: CGPoint(x: x, y: plot.maxY)) },
@@ -140,7 +164,8 @@ struct CurveEditor: View {
                 .font(.system(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink.opacity(0.45))
-                .position(x: plot.maxX - 58, y: y - 9)
+                .frame(width: plot.width, alignment: .trailing)
+                .position(x: plot.midX, y: y - 9)
         }
         .allowsHitTesting(false)
     }
@@ -159,7 +184,12 @@ struct CurveEditor: View {
     /// The other curves under the one being edited: the driving one orange, the rest
     /// grey and dashed. Only the edited one is filled and has handles.
     private func curveShape(in plot: CGRect) -> some View {
-        Canvas { context, _ in
+        Canvas { context, size in
+            // The held point's glass draws this as a layer cut to what is in it, and repeats
+            // the layer's last column past its edge: a dash ending there became a line across
+            // the margin. A fill nobody can see moves that edge away from the curves.
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.001)))
+            context.clip(to: Path(plot.insetBy(dx: 0, dy: -3)))
             for index in curves.indices where index != editing {
                 let path = line(curves[index].curve, in: plot)
                 if index == driving {
@@ -188,7 +218,7 @@ struct CurveEditor: View {
         Group {
             if numbered {
                 let ends = curves.map { rule -> CGFloat in
-                    let rpm = rule.curve.points.last?.rpm ?? 0
+                    let rpm = rule.curve.rpm(at: tempRange.upperBound) ?? 0
                     return position(CurvePoint(temperature: tempRange.upperBound, rpm: rpm), in: plot).y
                 }
                 let placed = CurveNumberLayout.place(ends: ends, editing: editing, within: plot.minY...plot.maxY)
@@ -228,7 +258,7 @@ struct CurveEditor: View {
                 .fill(Palette.surface)
                 .overlay(Circle().strokeBorder(Palette.calm, lineWidth: 2.5))
                 .frame(width: 13, height: 13)
-                .scaleEffect(dragging == index ? 1.25 : 1)
+                .scaleEffect(dragging == index ? 0.4 : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.7), value: dragging)
                 // Drawn at thirteen points, aimed at as twenty-six. A miss does not do
                 // nothing here - it falls through to the editor's own double-click and
@@ -254,24 +284,25 @@ struct CurveEditor: View {
                 .onTapGesture(count: 2) {
                     curve.removePoint(at: index)
                     hovered = nil
-                    onCommit()
                 }
                 .position(position(point, in: plot))
                 .gesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { value in
                             let current = dragging ?? index
+                            if heldAxis == nil { heldAxis = axis }
                             let moved = self.point(from: value.location, in: plot)
                             curve.movePoint(at: current, to: moved)
                             // The points are kept in temperature order, so dragging
                             // one past a neighbour changes its place in the list.
                             // Holding on to the old place moved the neighbour instead.
                             dragging = curve.points.firstIndex(of: moved) ?? current
+                            lens = dragging
                         }
                         .onEnded { _ in
                             dragging = nil
-                            onCommit()
-                        }
+                            heldAxis = nil
+                                    }
                 )
                 .accessibilityLabel(L10n.t("Точка кривой", "Curve point"))
                 .accessibilityValue(L10n.t("\(Int(point.temperature)) градусов, \(Int(point.rpm)) оборотов в минуту",
@@ -360,7 +391,7 @@ struct CurveEditor: View {
             if let index = inspected {
                 let point = curve.points[index]
                 let at = position(point, in: plot)
-                let gap: CGFloat = 16
+                let gap: CGFloat = dragging == nil ? 16 : 28
                 let above = at.y - gap - readoutSize.height / 2
                 let fitsAbove = above - readoutSize.height / 2 >= plot.minY - 6
                 let x = min(max(at.x, plot.minX + readoutSize.width / 2),
@@ -390,7 +421,7 @@ struct CurveEditor: View {
                 .foregroundStyle(Palette.ink.opacity(0.45))
                 .fixedSize()
                 .offset(x: plot.minX, y: plot.maxY + 28)
-            ForEach([40.0, 60.0, 80.0, 100.0], id: \.self) { temperature in
+            ForEach(axis.ticks, id: \.self) { temperature in
                 Text("\(Int(temperature))°")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.ink.opacity(0.45))
@@ -414,6 +445,29 @@ struct CurveEditor: View {
     }
 }
 
+/// The drop of glass a dragged point turns into: the segmented control's, round, and a
+/// stronger magnifier - what is under it is a line and not a word.
+private struct PointLens: ViewModifier, Animatable {
+    var lift: CGFloat
+    let at: CGPoint
+    let size: CGSize
+
+    nonisolated var animatableData: CGFloat {
+        get { lift }
+        set { lift = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let radius: CGFloat = 13 + 6 * lift
+        var drop = DropGeometry.capsule(CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2),
+                                        lift: max(lift, 0))
+        drop.maxMagnification = 1.4
+        return content
+            .modifier(GlassDropRefraction(geometry: drop, layer: .labels(middles: [at])))
+            .overlay(alignment: .topLeading) { GlassDropLight(geometry: drop, size: size) }
+    }
+}
+
 /// Temperature and speed of one curve point, as a small label.
 private struct CurveReadout: View {
     let point: CurvePoint
@@ -429,7 +483,8 @@ private struct CurveReadout: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            value(Format.temperature(point.temperature), caption: L10n.t("температура", "temperature"))
+            value(point.temperature.truncatingRemainder(dividingBy: 1) == 0
+                  ? Format.temperature(point.temperature) : String(format: "%.1f°", point.temperature), caption: L10n.t("температура", "temperature"))
             Rectangle()
                 .fill(Palette.ink.opacity(0.14))
                 .frame(width: 0.5, height: 24)
@@ -471,7 +526,7 @@ private struct CurveReadout: View {
     VStack(spacing: 0) {
         ForEach([1, 2], id: \.self) { point in
             CurveEditor(curves: $curves, editing: .constant(0), limits: FanLimits(minRPM: 1499, maxRPM: 5348),
-                        currentTemp: 58, currentRPM: 1700, onCommit: {}, highlighted: point)
+                        currentTemp: 58, currentRPM: 1700, highlighted: point)
                 .frame(height: 260)
                 .padding(20)
         }
@@ -496,7 +551,7 @@ private struct CurveReadout: View {
     @Previewable @State var editing = 0
     CurveEditor(curves: $curves, editing: $editing, driving: 1, curveTemps: [33, 72, 41],
                 limits: FanLimits(minRPM: 1499, maxRPM: 5776),
-                currentTemp: 72, currentRPM: 4072, learnedFloor: 1240, onCommit: {})
+                currentTemp: 72, currentRPM: 4072, learnedFloor: 1240)
         .padding(16)
         .frame(width: 700, height: 300)
         .background(Color(red: 0.12, green: 0.14, blue: 0.19))

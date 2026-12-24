@@ -26,7 +26,6 @@ struct LabelledSlider: View {
     var step: Double?
     var footnote: String?
     var tint: Color = Palette.calm
-    var onCommit: (() -> Void)?
 
     /// Snaps to `step` without handing it to the control, which would make it draw
     /// a tick for every stop.
@@ -47,10 +46,8 @@ struct LabelledSlider: View {
                 Spacer(minLength: 12)
                 FixedReadout(text: valueText, color: Palette.ink.opacity(0.9))
             }
-            Slider(value: stepped, in: range) { editing in
-                if !editing { onCommit?() }
-            }
-            .tint(tint)
+            Slider(value: stepped, in: range)
+                .tint(tint)
             if let footnote {
                 Text(footnote)
                     .font(.system(size: 12))
@@ -58,6 +55,36 @@ struct LabelledSlider: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Keeps a setting to what it is dragged with, and hands it on when the hand pauses or
+/// lets go.
+///
+/// A setting handed on is a page laid out again, and the system's switches, tabs and
+/// sliders on it are slow to measure: a dragged curve point had forty frames a second.
+struct HeldEdit<Value, Content: View>: View {
+    @Binding var value: Value
+    @ViewBuilder let content: (Binding<Value>) -> Content
+    @State private var held: Value?
+    @State private var resting: Task<Void, Never>?
+
+    init(_ value: Binding<Value>, @ViewBuilder content: @escaping (Binding<Value>) -> Content) {
+        _value = value
+        self.content = content
+    }
+
+    var body: some View {
+        content(Binding(get: { held ?? value }, set: { new in
+            held = new
+            resting?.cancel()
+            resting = Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                value = new
+                held = nil
+            }
+        }))
     }
 }
 

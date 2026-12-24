@@ -204,8 +204,7 @@ struct VisualEffectBackground: NSViewRepresentable {
 /// Window backing: blur underneath, a veil on top whose density and lightness are the
 /// user's two dials.
 struct GlassBackground: View {
-    @AppStorage(GlassStyle.frostKey) private var frost = GlassStyle.defaultFrost
-    @AppStorage(GlassStyle.tintKey) private var tint = GlassStyle.defaultTint
+    private var window: WindowState { .shared }
 
     var body: some View {
         ZStack {
@@ -213,10 +212,10 @@ struct GlassBackground: View {
             // to add but its own tint, so it is left out; the veils sit straight
             // on the blurred desktop.
             if !WindowBlur.isAvailable {
-                VisualEffectBackground(presence: GlassStyle.blurPresence(frost))
+                VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
             }
-            Rectangle().fill(GlassStyle.frostVeil(frost))
-            Rectangle().fill(GlassStyle.toneVeil(tint))
+            Rectangle().fill(GlassStyle.frostVeil(window.frost))
+            Rectangle().fill(GlassStyle.toneVeil(window.tint))
         }
         .ignoresSafeArea()
     }

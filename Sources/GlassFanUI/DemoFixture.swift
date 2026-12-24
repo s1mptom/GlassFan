@@ -59,8 +59,8 @@ enum DemoFixture {
             config.fans[0].curves = curves > 1
                 ? Array([
                     CurveRule(sensorKeys: ["Ts0P", "Ts1P"], curve: FanCurve(points: [
-                        CurvePoint(temperature: 40, rpm: 0), CurvePoint(temperature: 55, rpm: 1800),
-                        CurvePoint(temperature: 75, rpm: 3400), CurvePoint(temperature: 90, rpm: limits0.maxRPM)])),
+                        CurvePoint(temperature: 32, rpm: 0), CurvePoint(temperature: 34, rpm: 1500),
+                        CurvePoint(temperature: 37, rpm: 3000), CurvePoint(temperature: 41, rpm: limits0.maxRPM)])),
                     CurveRule(sensorKeys: ["TCMz", "Th02"], curve: FanCurve(points: [
                         CurvePoint(temperature: 60, rpm: 1500), CurvePoint(temperature: 90, rpm: limits0.maxRPM)])),
                     CurveRule(sensorKeys: ["Tg05"], curve: .starter(maxRPM: 4000)),

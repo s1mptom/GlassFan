@@ -7,7 +7,7 @@ struct DropGeometryTests {
     @Test("a capsule is one box with a radius of half its height")
     func capsule() {
         let rect = CGRect(x: 10, y: 4, width: 96, height: 30)
-        let drop = DropGeometry.capsule(rect, lift: 1, motion: 0)
+        let drop = DropGeometry.capsule(rect, lift: 1)
         #expect(drop.head == rect && drop.tail == rect)
         #expect(drop.cornerRadius == 15)
         #expect(drop.neck == 0)

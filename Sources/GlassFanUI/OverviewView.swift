@@ -5,8 +5,6 @@ import FanKit
 struct OverviewView: View {
     @Environment(DaemonClient.self) private var client
     @State private var window: TimeWindow = .fifteen
-    @AppStorage(Screen.storageKey) private var screen: Screen = .overview
-    @AppStorage(FansView.selectedKey) private var selectedFan: Int = 0
 
     enum TimeWindow: Int, CaseIterable, Identifiable {
         case five = 300, fifteen = 900, thirty = 1800
@@ -60,9 +58,10 @@ struct OverviewView: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: Metrics.gap) {
+        let samples = self.samples
+        return VStack(alignment: .leading, spacing: Metrics.gap) {
             if client.snapshot?.fans.isEmpty == false {
-                dials.riseIn(0.02)
+                dials(samples).riseIn(0.02)
             } else if client.snapshot != nil {
                 // No fans to draw - a MacBook Air. Said once, quietly, instead of an
                 // empty row where the dials would be.
@@ -73,7 +72,7 @@ struct OverviewView: View {
                     .riseIn(0.02)
             }
             statsRow.riseIn(0.10)
-            chart.riseIn(0.18)
+            chart(samples).riseIn(0.18)
         }
         .padding(.horizontal, Metrics.page)
         .padding(.top, Metrics.gap)
@@ -82,7 +81,13 @@ struct OverviewView: View {
 
     // MARK: Fans
 
-    private var dials: some View {
+    /// How long readings can stop before a line breaks.
+    private var gap: TimeInterval {
+        ChartSampling.breakGap(window: Double(window.rawValue), limit: Self.sampleLimit,
+                               pollInterval: client.config?.pollInterval ?? 1)
+    }
+
+    private func dials(_ samples: [HistorySample]) -> some View {
         HStack(spacing: Metrics.gap) {
             ForEach(client.snapshot?.fans ?? []) { fan in
                 HStack(alignment: .center, spacing: Metrics.inset) {
@@ -100,15 +105,21 @@ struct OverviewView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink.opacity(0.6))
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        SectionCaption(text: L10n.t("Диапазон", "Range"))
-                        Text("0 – \(Format.rpm(fan.limits.maxRPM)) " + L10n.t("об/мин", "rpm"))
-                            .font(.system(size: 12))
+                    .fixedSize()
+
+                    // How it has been turning over the chart's own stretch of time: the
+                    // two are read together, a hump here under a hump there.
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text(L10n.t("до \(Format.rpm(fan.limits.maxRPM)) об/мин",
+                                    "up to \(Format.rpm(fan.limits.maxRPM)) rpm"))
+                            .font(.system(size: 11))
                             .monospacedDigit()
-                            .foregroundStyle(Palette.ink.opacity(0.6))
+                            .foregroundStyle(Palette.ink.opacity(0.5))
+                        FanSparkline(samples: samples, fan: fan.index, maxRPM: fan.limits.maxRPM, gap: gap,
+                                     tint: fan.alerting ? Palette.critical
+                                         : fan.forced ? Palette.calm : Palette.ink.opacity(0.45))
                     }
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .card()
@@ -136,8 +147,8 @@ struct OverviewView: View {
         // The chip is the way into that fan's settings: one click lands on the
         // Fans screen with this fan already selected.
         return Button {
-            selectedFan = fan.index
-            screen = .fans
+            WindowState.shared.fan = fan.index
+            WindowState.shared.screen = .fans
         } label: {
           HStack(spacing: 7) {
             if refused {
@@ -201,14 +212,8 @@ struct OverviewView: View {
                         .foregroundStyle(Palette.ink.opacity(0.6))
                         .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 12)
-            GlassSegmented(
-                items: TimeWindow.allCases.map { .init(value: $0, title: $0.title) },
-                selection: $window,
-                segmentWidth: nil,
-                fontSize: 12
-            )
         }
         .card(padding: Metrics.gap)
     }
@@ -221,11 +226,9 @@ struct OverviewView: View {
             .map { ($0.0.shortTitle, $0.1) }
     }
 
-    private var legendTrailing: String {
-        let window = L10n.t("°C · последние \(self.window.title)", "°C · last \(self.window.title)")
-        guard overflowCount > 0 else { return window }
-        return L10n.t("\(window) · ещё \(overflowCount) не поместилось",
-                      "\(window) · \(overflowCount) more won't fit")
+    private var legendTrailing: String? {
+        guard overflowCount > 0 else { return nil }
+        return L10n.t("ещё \(overflowCount) не поместилось", "\(overflowCount) more won't fit")
     }
 
     /// Warm only where it means something; everything cool stays neutral so the hot
@@ -240,14 +243,22 @@ struct OverviewView: View {
 
     // MARK: Chart
 
-    private var chart: some View {
+    private func chart(_ samples: [HistorySample]) -> some View {
         let names = SensorCatalog.distinctNames(for: trackedKeys)
-        let points = ChartSampling.points(
-            samples, keys: trackedKeys,
-            gap: ChartSampling.breakGap(window: Double(window.rawValue), limit: Self.sampleLimit,
-                                        pollInterval: client.config?.pollInterval ?? 1))
+        let points = ChartSampling.points(samples, keys: trackedKeys, gap: gap)
 
         return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionCaption(text: L10n.t("Температуры, °C", "Temperatures, °C"))
+                Spacer(minLength: 12)
+                GlassSegmented(
+                    items: TimeWindow.allCases.map { .init(value: $0, title: $0.title) },
+                    selection: $window,
+                    segmentWidth: nil,
+                    fontSize: 12
+                )
+                .fixedSize()
+            }
             if points.isEmpty {
                 DataHint()
             } else {

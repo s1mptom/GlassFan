@@ -23,12 +23,12 @@ private struct PreviewShell: View {
          curves: Int = 1) {
         // The window restores these, so seeding them is how a preview picks a screen
         // and a glass setting - and it exercises the same path the app really takes.
-        UserDefaults.standard.set(screen.rawValue, forKey: Screen.storageKey)
-        UserDefaults.standard.set(frost, forKey: GlassStyle.frostKey)
-        UserDefaults.standard.set(tint, forKey: GlassStyle.tintKey)
-        UserDefaults.standard.set(sensorFilter.rawValue, forKey: SensorsView.filterKey)
-        UserDefaults.standard.set(sensorSort.rawValue, forKey: SensorsView.sortKey)
-        UserDefaults.standard.set(sensorSort.ascendingByDefault, forKey: SensorsView.ascendingKey)
+        WindowState.shared.screen = screen
+        WindowState.shared.frost = frost
+        WindowState.shared.tint = tint
+        WindowState.shared.sensorFilter = sensorFilter
+        WindowState.shared.sensorSort = sensorSort
+        WindowState.shared.sensorsAscend = sensorSort.ascendingByDefault
         client = .demo(connected: connected, alarming: alarming, fanless: fanless, sleptAt: sleptAt, curves: curves)
     }
 

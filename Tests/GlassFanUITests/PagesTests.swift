@@ -1,0 +1,115 @@
+import Foundation
+import Testing
+@testable import GlassFanUI
+@testable import FanKit
+
+@Suite("The window's pages") @MainActor
+struct PagesTests {
+    private func reading(at time: Double, emergency: Double = 95) -> Snapshot {
+        var snapshot = DemoFixture.snapshot()
+        snapshot.time = time
+        snapshot.config.emergencyTemp = emergency
+        return snapshot
+    }
+
+    @Test("A page out of sight stands still, and catches up when it is turned to")
+    func sleepsAndWakes() {
+        let client = DaemonClient()
+        client.apply(.snapshot(reading(at: 100)))
+        let shown = client.follower(), hidden = client.follower()
+        shown.isAwake = true
+        client.apply(.snapshot(reading(at: 101)))
+        #expect(shown.snapshot?.time == 101)
+        #expect(hidden.snapshot?.time == 100)
+        hidden.isAwake = true
+        #expect(hidden.snapshot?.time == 101)
+    }
+
+    @Test("A hidden page takes a new config between readings, and old readings when stale")
+    func hearsWhatMatters() {
+        let client = DaemonClient()
+        client.apply(.snapshot(reading(at: 100)))
+        let shown = client.follower(), hidden = client.follower()
+        shown.isAwake = true
+        client.apply(.snapshot(reading(at: 101, emergency: 88)))
+        #expect(hidden.config?.emergencyTemp == 88)
+        client.apply(.snapshot(reading(at: 102, emergency: 88)))
+        #expect(hidden.snapshot?.time == 101)
+        client.apply(.snapshot(reading(at: 102 + DaemonClient.staleAfter, emergency: 88)))
+        #expect(hidden.snapshot?.time == 102 + DaemonClient.staleAfter)
+    }
+
+    @Test("An edit reaches a hidden page before it is seen, not while it is being made")
+    func editsAreShared() {
+        let client = DaemonClient()
+        client.apply(.snapshot(reading(at: 100)))
+        let editing = client.follower(), other = client.follower()
+        editing.isAwake = true
+        editing.edit { $0.emergencyTemp = 90 }
+        #expect(client.config?.emergencyTemp == 90 && editing.config?.emergencyTemp == 90)
+        #expect(other.config?.emergencyTemp == 95)
+        other.catchUpOnConfig()
+        #expect(other.config?.emergencyTemp == 90)
+        // Not awake yet, and already edited: the page shows its own edit at once.
+        other.edit { $0.emergencyTemp = 91 }
+        #expect(other.config?.emergencyTemp == 91 && editing.config?.emergencyTemp == 91)
+    }
+
+    @Test("The menu bar's number changes every three seconds at most, and only when it shows")
+    func headlineIsCalm() {
+        let client = DaemonClient()
+        func hottest(_ value: Double, at time: Double) -> Double? {
+            var snapshot = reading(at: time)
+            snapshot.sensors = [SensorReading(key: "TCMz", value: value)]
+            client.apply(.snapshot(snapshot))
+            return client.headline.hottest
+        }
+        #expect(hottest(70.2, at: 100) == 70)
+        #expect(hottest(75, at: 101) == 70)
+        #expect(hottest(76.6, at: 103) == 77)
+    }
+
+    @Test("A drag's worth of edits goes to the daemon as a few, the last one included")
+    func pushesAreSpaced() async throws {
+        var ends: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        defer { ends.forEach { close($0) } }
+        let client = DaemonClient()
+        client.apply(.snapshot(reading(at: 100)))
+        client.fd = ends[0]
+        for step in 1...50 { client.edit { $0.emergencyTemp = 60 + Double(step) / 2 } }
+        try await Task.sleep(for: .milliseconds(400))
+        var bytes = [UInt8](repeating: 0, count: 1 << 20)
+        let count = recv(ends[1], &bytes, bytes.count, MSG_DONTWAIT)
+        var buffer = NDJSONDecoderBuffer()
+        let sent = try buffer.append(Data(bytes.prefix(max(count, 0))), as: ClientCommand.self).compactMap {
+            if case .setConfig(let config) = $0 { config.emergencyTemp } else { nil }
+        }
+        #expect(sent == [60.5, 85])
+    }
+
+    @Test("The window's settings reach the defaults once, when they have rested")
+    func savesAtRest() throws {
+        let name = "glassfan.tests.window"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.removePersistentDomain(forName: name)
+        let state = WindowState(defaults: defaults)
+        #expect(state.screen == .overview && state.frost == GlassStyle.defaultFrost)
+        state.screen = .sensors
+        state.frost = 0.25
+        #expect(defaults.object(forKey: GlassStyle.frostKey) == nil)
+        state.save()
+        let next = WindowState(defaults: defaults)
+        #expect(next.screen == .sensors && next.frost == 0.25)
+        #expect(next.fan == 0 && next.sensorFilter == .essential && next.sensorsAscend)
+        next.fan = 1
+        next.sensorFilter = .charted
+        next.sensorsAscend = false
+        next.save()
+        let third = WindowState(defaults: defaults)
+        #expect(third.fan == 1 && third.sensorFilter == .charted && !third.sensorsAscend)
+        // Never touched, so never written: a later version may choose another default.
+        #expect(defaults.object(forKey: GlassStyle.tintKey) == nil)
+    }
+}

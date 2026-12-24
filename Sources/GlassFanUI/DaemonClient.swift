@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import FanKit
 
@@ -24,7 +24,7 @@ final class DaemonClient {
         var snapshot: Snapshot?
         var history: [HistorySample] = []
     }
-    private var feed = Feed()
+    private var feed = Feed() { didSet { passOn() } }
     /// Built while nobody is looking, and handed over the moment somebody is.
     ///
     /// The screens are laid out again for every reading that reaches `feed`, and a
@@ -52,30 +52,95 @@ final class DaemonClient {
     /// doing, so this is kept fresh even while the rest is held back - and it is a
     /// symbol and a number, not a screen.
     private(set) var headline = Headline()
+    @ObservationIgnored private var headlineTime = 0.0
 
     struct Headline: Equatable {
         var hottest: Double?
         var hasFans = false
     }
-    private(set) var isConnected = false
+    private(set) var isConnected = false { didSet { pages.allObjects.forEach { $0.isConnected = isConnected } } }
     private(set) var lastError: String?
     /// When the daemon went quiet: contact lost, or the first attempt refused. Nil
     /// while connected. Tells a restart apart from a daemon that is not coming back.
-    private(set) var quietSince: Date?
+    private(set) var quietSince: Date? { didSet { pages.allObjects.forEach { $0.quietSince = quietSince } } }
 
-    private var fd: Int32 = -1
+    /// Not private for the tests, which put a socket of their own here.
+    @ObservationIgnored var fd: Int32 = -1
     private var readerThread: Thread?
     private let historyLimit = 1800
 
     /// Optimistic overlay while an edit is in flight. The daemon stays the source of
     /// truth: as soon as it confirms (or if it changes the config from elsewhere) the
     /// overlay is dropped, so the UI can never drift away from what is actually running.
-    var draftConfig: AppConfig?
+    var draftConfig: AppConfig? {
+        didSet {
+            guard draftConfig != oldValue else { return }
+            source?.draftConfig = draftConfig
+            // Only the page in sight: a dragged point is an edit per frame, and four pages
+            // drawing each of them made it seventeen frames a second.
+            for page in pages.allObjects where page.isAwake { page.draftConfig = draftConfig }
+        }
+    }
     /// The config last sent, awaiting confirmation.
     private var pendingConfig: AppConfig?
     private var pendingSince: Date?
+    /// Whether it has changed since it was sent, and the wait until it may be sent again.
+    @ObservationIgnored private var hasUnsent = false
+    @ObservationIgnored private var pushing: Task<Void, Never>?
 
     var config: AppConfig? { draftConfig ?? snapshot?.config }
+
+    // MARK: Pages
+
+    /// For a page: the same daemon and the same edits, but a reading that can stand still.
+    ///
+    /// All the window's pages exist at once, and each is laid out for every reading it gets:
+    /// with the three nobody sees following along, the app at rest took eight points of a
+    /// core for its usual two to four.
+    func follower() -> DaemonClient {
+        let page = DaemonClient()
+        page.feed = latest
+        page.isConnected = isConnected
+        page.quietSince = quietSince
+        page.draftConfig = draftConfig
+        page.source = self
+        page.isAwake = false
+        pages.add(page)
+        return page
+    }
+
+    @ObservationIgnored private var source: DaemonClient?
+    @ObservationIgnored private let pages = NSHashTable<DaemonClient>.weakObjects()
+    /// Whether a page is given readings as they come. Waking, it takes the newest.
+    @ObservationIgnored var isAwake = true {
+        didSet { if isAwake, !oldValue { catchUp() } }
+    }
+
+    private func catchUp() {
+        guard let source else { return }
+        feed = source.feed
+        draftConfig = source.draftConfig
+    }
+
+    /// Before the page is seen: readings can wait until it wakes, settings cannot.
+    func catchUpOnConfig() {
+        if let source, config != source.config { catchUp() }
+    }
+
+    /// How old a sleeping page's reading may get, so that what it shows at first is no surprise.
+    static let staleAfter: TimeInterval = 30
+
+    private func passOn() {
+        let pages = pages.allObjects
+        for page in pages where page.isAwake { page.feed = feed }
+        // With none awake a page is just being turned, and with a button down something is
+        // being dragged: no time to draw another. One a reading, for the same reason.
+        guard draftConfig == nil, NSEvent.pressedMouseButtons == 0, pages.contains(where: \.isAwake) else { return }
+        pages.first {
+            !$0.isAwake && ($0.config != config
+                || (feed.snapshot?.time ?? 0) - ($0.feed.snapshot?.time ?? 0) > Self.staleAfter)
+        }?.catchUp()
+    }
 
     /// A client holding the fixture instead of a socket, so previews and screenshots
     /// render the same state every time without a daemon running.
@@ -190,7 +255,7 @@ final class DaemonClient {
         }
     }
 
-    private func apply(_ message: DaemonMessage) {
+    func apply(_ message: DaemonMessage) {
         switch message {
         case .history(let samples):
             feed.history = samples
@@ -220,8 +285,14 @@ final class DaemonClient {
             } else {
                 held = fresh
             }
-            headline = Headline(hottest: snapshot.sensors.max { $0.value < $1.value }?.value,
-                                hasFans: !snapshot.fans.isEmpty)
+            // The hottest sensor changes every second, and a changed label costs more than all
+            // the rest of a reading: the menu bar draws it again for every one of its copies.
+            if headline.hottest == nil || snapshot.time - headlineTime >= 3 {
+                headlineTime = snapshot.time
+                let next = Headline(hottest: snapshot.sensors.map(\.value).max()?.rounded(),
+                                    hasFans: !snapshot.fans.isEmpty)
+                if next != headline { headline = next }
+            }
             reconcileConfig(with: snapshot.config)
 
         case .failure(let text):
@@ -263,12 +334,42 @@ final class DaemonClient {
         }
     }
 
-    /// Pushes the edited config to the daemon.
+    /// Changes the config from what it is now, an edit still in flight included, and
+    /// sends it.
+    func edit(_ change: (inout AppConfig) -> Void) {
+        if let source {
+            isAwake = true
+            return source.edit(change)
+        }
+        guard var config else { return }
+        change(&config)
+        draftConfig = config
+        commit()
+    }
+
+    /// Pushes the edited config to the daemon, at once or, in the middle of a drag, with the
+    /// next push: the daemon writes a file for each, and a drag is an edit per frame.
     func commit() {
+        if let source {
+            isAwake = true
+            return source.commit()
+        }
         guard let config = draftConfig else { return }
         pendingConfig = config
         pendingSince = Date()
-        send(.setConfig(config))
+        hasUnsent = true
+        if pushing == nil { push() }
+    }
+
+    private func push() {
+        pushing = nil
+        guard hasUnsent, let pendingConfig else { return }
+        hasUnsent = false
+        send(.setConfig(pendingConfig))
+        pushing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            self?.push()
+        }
     }
 
     /// Tells the daemon the user has quit, and waits for it to land.
@@ -280,11 +381,13 @@ final class DaemonClient {
     /// at quit and is far longer than a unix socket needs.
     func sayGoodbye() {
         guard fd >= 0 else { return }
+        push()
         send(.goodbye)
         Thread.sleep(forTimeInterval: 0.1)
     }
 
     func releaseAll() {
+        if let source { return source.releaseAll() }
         send(.releaseAll)
         draftConfig = nil
         pendingConfig = nil

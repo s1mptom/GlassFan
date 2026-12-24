@@ -20,6 +20,11 @@ struct MenuBarPanel: View {
                 if client.snapshot?.fans.isEmpty == false {
                     fanRow
                     modeSwitch
+                    // An older daemon would drop the choice, and the switch spring back.
+                    if client.config?.fans.contains(where: { $0.mode == .curve }) == true,
+                       installer.status != .outdated {
+                        ProfilePicker(fontSize: 11.5)
+                    }
                 }
                 sensorSummary
                 Divider().overlay(Palette.ink.opacity(0.09))
@@ -98,10 +103,9 @@ struct MenuBarPanel: View {
         let current = Binding<FanMode>(
             get: { client.config?.fans.first?.mode ?? .auto },
             set: { newMode in
-                guard var config = client.draftConfig ?? client.snapshot?.config else { return }
-                for index in config.fans.indices { config.fans[index].mode = newMode }
-                client.draftConfig = config
-                client.commit()
+                client.edit { config in
+                    for index in config.fans.indices { config.fans[index].mode = newMode }
+                }
             }
         )
         return GlassSegmented(

@@ -29,14 +29,8 @@ enum SensorSort: String, CaseIterable {
 }
 
 struct SensorsView: View {
-    static let filterKey = "sensors.filter"
-    static let sortKey = "sensors.sort"
-    static let ascendingKey = "sensors.ascending"
-
     @Environment(DaemonClient.self) private var client
-    @AppStorage(SensorsView.filterKey) private var filter: SensorFilter = .essential
-    @AppStorage(SensorsView.sortKey) private var sort: SensorSort = .importance
-    @AppStorage(SensorsView.ascendingKey) private var ascending = true
+    @Bindable private var window = WindowState.shared
     @State private var search = ""
 
     /// Temperature order, taken every few seconds rather than on every reading.
@@ -76,7 +70,7 @@ struct SensorsView: View {
                !info.name.localizedCaseInsensitiveContains(search),
                !sensor.key.localizedCaseInsensitiveContains(search) { continue }
             let included: Bool
-            switch filter {
+            switch window.sensorFilter {
             case .essential: included = info.essential || tracked.contains(sensor.key)
             case .all:       included = true
             case .charted:   included = tracked.contains(sensor.key)
@@ -86,8 +80,8 @@ struct SensorsView: View {
             listing.shown += 1
         }
 
-        let ascending = self.ascending
-        let sort = self.sort
+        let ascending = window.sensorsAscend
+        let sort = window.sensorSort
         let rank = heatRank
         listing.groups = SensorGroup.allCases.compactMap { group in
             guard let rows = buckets[group], !rows.isEmpty else { return nil }
@@ -136,14 +130,14 @@ struct SensorsView: View {
             .padding(.horizontal, Metrics.page)
             .padding(.top, Metrics.gap)
             .padding(.bottom, Metrics.page)
-            .task(id: sort) { await keepHeatRank() }
+            .task(id: window.sensorSort) { await keepHeatRank() }
         }
     }
 
     /// Re-ranks by temperature while that column is the sort, every five seconds,
     /// with the rows gliding to their new places.
     private func keepHeatRank() async {
-        guard sort == .temperature else { return }
+        guard window.sensorSort == .temperature else { return }
         // Straight away when the screen opens already sorted this way.
         if heatRank.isEmpty { heatRank = currentHeatRank() }
         while !Task.isCancelled {
@@ -164,7 +158,7 @@ struct SensorsView: View {
     }
 
     private func noMatches(_ listing: Listing) -> some View {
-        let chartedEmpty = filter == .charted && search.isEmpty
+        let chartedEmpty = window.sensorFilter == .charted && search.isEmpty
         return VStack(spacing: 8) {
             Image(systemName: chartedEmpty ? "chart.line.uptrend.xyaxis" : "magnifyingglass")
                 .font(.system(size: 24, weight: .light))
@@ -184,7 +178,7 @@ struct SensorsView: View {
                 // instead of "nothing" for a sensor that is one click away.
                 Button(L10n.t("Показать среди всех: \(listing.hiddenMatches)",
                               "Show \(listing.hiddenMatches) among all sensors")) {
-                    withAnimation(.smooth(duration: 0.3)) { filter = .all }
+                    window.sensorFilter = .all
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
@@ -248,7 +242,7 @@ struct SensorsView: View {
 
             GlassSegmented(
                 items: SensorFilter.allCases.map { .init(value: $0, title: $0.title) },
-                selection: $filter.animation(.smooth(duration: 0.3)),
+                selection: $window.sensorFilter,
                 segmentWidth: nil,
                 fontSize: 12
             )
@@ -285,22 +279,22 @@ struct SensorsView: View {
     private func arrow(visible: Bool) -> some View {
         Image(systemName: "chevron.down")
             .font(.system(size: 8, weight: .bold))
-            .rotationEffect(.degrees(ascending ? 180 : 0))
+            .rotationEffect(.degrees(window.sensorsAscend ? 180 : 0))
             .opacity(visible ? 1 : 0)
     }
 
     private func header(_ title: String, sort column: SensorSort) -> some View {
-        let active = sort == column
+        let active = window.sensorSort == column
         return Button {
             withAnimation(.smooth(duration: 0.35)) {
                 if active {
-                    ascending.toggle()
+                    window.sensorsAscend.toggle()
                 } else {
                     // Ranked in the same transaction, so the rows travel straight
                     // to their temperature order instead of via the old one.
                     if column == .temperature { heatRank = currentHeatRank() }
-                    sort = column
-                    ascending = column.ascendingByDefault
+                    window.sensorSort = column
+                    window.sensorsAscend = column.ascendingByDefault
                 }
             }
         } label: {

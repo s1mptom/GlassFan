@@ -4,16 +4,13 @@ import FanKit
 struct FansView: View {
     @Environment(DaemonClient.self) private var client
     @Environment(DaemonInstaller.self) private var installer
-    /// Which fan the detail pane shows. Stored, so the overview can point the
-    /// screen at a particular fan before switching to it.
-    @AppStorage(FansView.selectedKey) private var selected: Int = 0
-    static let selectedKey = "fans.selected"
+    private var window: WindowState { .shared }
     @State private var hoveredFan: Int?
     /// Per fan, which of its curves is being edited.
     @State private var editingCurve: [Int: Int] = [:]
 
     private var fans: [FanReading] { client.snapshot?.fans ?? [] }
-    private var fan: FanReading? { fans.first { $0.index == selected } ?? fans.first }
+    private var fan: FanReading? { fans.first { $0.index == window.fan } ?? fans.first }
     /// Empty on a Mac that reports no setpoints, and on a daemon too old to send them.
     private var zoneTargets: [SMCZoneTarget] {
         guard let snapshot = client.snapshot else { return [] }
@@ -55,6 +52,9 @@ struct FansView: View {
             ForEach(fans) { item in
                 fanRow(item)
             }
+            if let fan, fans.count > 1 || settings(for: fan).mode == .curve {
+                everyFan(fan)
+            }
             if let fan, settings(for: fan).mode == .curve {
                 CurveGroups(curves: binding(for: fan).curves,
                             editing: editingBinding(for: fan),
@@ -67,6 +67,41 @@ struct FansView: View {
             }
         }
         .frame(width: Self.sidebarWidth)
+    }
+
+    /// What applies to all the fans at once: the profile, and whether they share settings.
+    private func everyFan(_ fan: FanReading) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if settings(for: fan).mode == .curve, installer.status != .outdated {
+                ProfilePicker()
+                if let note = client.config?.profile.note {
+                    Text(note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.ink.opacity(0.5))
+                }
+            }
+            if fans.count > 1 {
+                HStack(spacing: 8) {
+                    Text(L10n.t("Все вентиляторы вместе", "All fans together"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink.opacity(0.85))
+                    Spacer(minLength: 0)
+                    Toggle(L10n.t("Все вентиляторы вместе", "All fans together"), isOn: Binding(
+                        get: { window.fansLinked },
+                        set: { on in
+                            window.fansLinked = on
+                            // Together from now on starts with the one being looked at.
+                            if on { apply(settings(for: fan), to: fan) }
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+                .help(L10n.t("Настройки этого вентилятора — и остальным, обороты в доле от максимума каждого",
+                             "This fan's settings go to the others too, speeds in proportion to each one's maximum"))
+            }
+        }
+        .card(padding: 14)
     }
 
     /// What the SMC's own control is aiming for, whether or not we are holding the
@@ -138,7 +173,7 @@ struct FansView: View {
                 hoveredFan = inside ? item.index : (hoveredFan == item.index ? nil : hoveredFan)
             }
         }
-        .onTapGesture { selected = item.index }
+        .onTapGesture { window.fan = item.index }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -204,7 +239,7 @@ struct FansView: View {
             // cannot resize the card and shove the control that was just clicked.
             ZStack {
                 switch settingsBinding.wrappedValue.mode {
-                case .auto:  autoPanel
+                case .auto:  autoPanel(fan)
                 case .fixed: fixedPanel(fan, settingsBinding)
                 case .curve: curvePanel(fan, settingsBinding)
                 }
@@ -214,61 +249,97 @@ struct FansView: View {
             // cross-fade ties the two halves of the same gesture together.
             .animation(.easeInOut(duration: 0.2), value: settingsBinding.wrappedValue.mode)
 
-            HStack(spacing: 32) {
-                LabelledSlider(
-                    title: L10n.t("Гистерезис", "Hysteresis"),
-                    valueText: String(format: "%.0f °C", settingsBinding.wrappedValue.hysteresis),
-                    value: settingsBinding.hysteresis, range: 0...10, step: nil,
-                    onCommit: { client.commit() }
-                )
-                LabelledSlider(
-                    title: L10n.t("Сглаживание", "Smoothing"),
-                    valueText: String(format: "%.0f %%", settingsBinding.wrappedValue.smoothing * 100),
-                    value: settingsBinding.smoothing, range: 0...0.95, step: nil,
-                    onCommit: { client.commit() }
-                )
+            // Nothing follows a curve in the other modes, so there is nothing to smooth.
+            if settingsBinding.wrappedValue.mode == .curve {
+                HStack(spacing: 32) {
+                    HeldEdit(settingsBinding.hysteresis) { hysteresis in
+                        LabelledSlider(
+                            title: L10n.t("Гистерезис", "Hysteresis"),
+                            valueText: String(format: "%.0f °C", hysteresis.wrappedValue),
+                            value: hysteresis, range: 0...10, step: nil
+                        )
+                    }
+                    HeldEdit(settingsBinding.smoothing) { smoothing in
+                        LabelledSlider(
+                            title: L10n.t("Сглаживание", "Smoothing"),
+                            valueText: String(format: "%.0f %%", smoothing.wrappedValue * 100),
+                            value: smoothing, range: 0...0.95, step: nil
+                        )
+                    }
+                }
+                .card()
             }
-            .opacity(settingsBinding.wrappedValue.mode == .curve ? 1 : 0.35)
-            .disabled(settingsBinding.wrappedValue.mode != .curve)
-            .card()
         }
     }
 
-    private var autoPanel: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "wind")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(Palette.ink.opacity(0.3))
+    /// Nothing to set here, so it shows what the system has been doing with the fan.
+    private func autoPanel(_ fan: FanReading) -> some View {
+        let window: TimeInterval = 1800
+        let samples = ChartSampling.bucketed(client.history, window: window,
+                                             now: Date().timeIntervalSince1970, limit: 240)
+        return VStack(alignment: .leading, spacing: 4) {
             Text(L10n.t("Вентилятором управляет система", "The system is in charge of this fan"))
                 .font(.system(size: 13))
-                .foregroundStyle(Palette.ink.opacity(0.55))
+                .foregroundStyle(Palette.ink.opacity(0.85))
+            Text(L10n.t("Обороты за последние 30 минут", "Its speed over the last 30 minutes, rpm"))
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink.opacity(0.5))
+            FanSparkline(samples: samples, fan: fan.index, maxRPM: fan.limits.maxRPM,
+                         gap: ChartSampling.breakGap(window: window, limit: 240,
+                                                     pollInterval: client.config?.pollInterval ?? 1),
+                         tint: Palette.ink.opacity(0.5))
+                .background {
+                    // Stopped, half and full speed, to read the line against.
+                    VStack(spacing: 0) {
+                        speedLine(fan.limits.maxRPM)
+                        Spacer(minLength: 0)
+                        speedLine(fan.limits.maxRPM / 2)
+                        Spacer(minLength: 0)
+                        speedLine(0)
+                    }
+                }
+                .padding(.top, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(Metrics.inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(panelBackground)
     }
 
-    private func fixedPanel(_ fan: FanReading, _ settings: Binding<FanSettings>) -> some View {
-        VStack(spacing: 22) {
-            Spacer()
-            Text(Format.rpm(settings.wrappedValue.fixedRPM))
-                .font(.system(size: 56, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-            Text(L10n.t("об/мин", "rpm"))
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink.opacity(0.4))
-                .offset(y: -18)
-            // Rounded in the binding rather than declared as a step, which would
-            // have the control draw a tick for every fifty rpm across the range.
-            Slider(value: Binding(
-                get: { settings.wrappedValue.fixedRPM },
-                set: { settings.wrappedValue.fixedRPM = ($0 / 50).rounded() * 50 }
-            ), in: 0...fan.limits.maxRPM) { editing in
-                if !editing { client.commit() }
+    private func speedLine(_ rpm: Double) -> some View {
+        Rectangle().fill(Palette.ink.opacity(0.08)).frame(height: 1)
+            .overlay(alignment: .bottomLeading) {
+                Text(Format.rpm(rpm))
+                    .font(.system(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .fixedSize()
+                    .padding(.bottom, 3)
             }
-            .tint(Palette.calm)
-            .padding(.horizontal, 40)
-            Spacer()
+    }
+
+    private func fixedPanel(_ fan: FanReading, _ settings: Binding<FanSettings>) -> some View {
+        HeldEdit(settings.fixedRPM) { rpm in
+            VStack(spacing: 22) {
+                Spacer()
+                Text(Format.rpm(rpm.wrappedValue))
+                    .font(.system(size: 56, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink)
+                Text(L10n.t("об/мин", "rpm"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink.opacity(0.4))
+                    .offset(y: -18)
+                // Rounded in the binding rather than declared as a step, which would
+                // have the control draw a tick for every fifty rpm across the range.
+                Slider(value: Binding(
+                    get: { rpm.wrappedValue },
+                    set: { rpm.wrappedValue = ($0 / 50).rounded() * 50 }
+                ), in: 0...fan.limits.maxRPM)
+                .tint(Palette.calm)
+                .padding(.horizontal, 40)
+                Spacer()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(panelBackground)
@@ -291,19 +362,20 @@ struct FansView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                CurveEditor(
-                    curves: settings.curves,
-                    editing: editing,
-                    driving: fan.drivingCurve,
-                    curveTemps: settings.wrappedValue.curves.map { rule in
-                        rule.sensorKeys.compactMap { client.reading(for: $0) }.max()
-                    },
-                    limits: fan.limits,
-                    currentTemp: fan.drivingTemp,
-                    currentRPM: fan.actualRPM,
-                    learnedFloor: fan.learnedFloor,
-                    onCommit: { client.commit() }
-                )
+                HeldEdit(settings.curves) { curves in
+                    CurveEditor(
+                        curves: curves,
+                        editing: editing,
+                        driving: fan.drivingCurve,
+                        curveTemps: settings.wrappedValue.curves.map { rule in
+                            rule.sensorKeys.compactMap { client.reading(for: $0) }.max()
+                        },
+                        limits: fan.limits,
+                        currentTemp: fan.drivingTemp,
+                        currentRPM: fan.actualRPM,
+                        learnedFloor: fan.learnedFloor
+                    )
+                }
                 .padding(16)
             }
         }
@@ -331,23 +403,24 @@ struct FansView: View {
         client.config?.fans.first { $0.id == fan.index }
             ?? FanSettings(id: fan.index, mode: .auto, fixedRPM: fan.limits.minRPM,
                            sensorKeys: [], curve: FanCurve(points: []),
-                           hysteresis: 2, smoothing: 0.3)
+                           hysteresis: 2, smoothing: FanSettings.defaultSmoothing)
     }
 
     private func binding(for fan: FanReading) -> Binding<FanSettings> {
         Binding(
             get: { settings(for: fan) },
-            set: { newValue in
-                guard var config = client.draftConfig ?? client.snapshot?.config else { return }
-                if let index = config.fans.firstIndex(where: { $0.id == fan.index }) {
-                    config.fans[index] = newValue
-                } else {
-                    config.fans.append(newValue)
-                }
-                client.draftConfig = config
-                client.commit()
-            }
+            set: { apply($0, to: fan) }
         )
+    }
+
+    private func apply(_ settings: FanSettings, to fan: FanReading) {
+        client.edit { config in
+            config.set(settings)
+            guard window.fansLinked else { return }
+            for other in fans where other.index != fan.index {
+                config.set(settings.adapted(to: other.index, from: fan.limits, to: other.limits))
+            }
+        }
     }
 }
 
@@ -355,8 +428,10 @@ struct SensorPicker: View {
     @Environment(DaemonClient.self) private var client
     @Binding var selection: [String]
     @State private var search = ""
-    /// Shares the Sensors screen's choice, so "All" there means all here too.
-    @AppStorage(SensorsView.filterKey) private var filter: SensorFilter = .essential
+    private var filter: SensorFilter {
+        get { WindowState.shared.sensorFilter }
+        nonmutating set { WindowState.shared.sensorFilter = newValue }
+    }
 
     /// One flat list, so a row can travel between sections with an animation.
     ///

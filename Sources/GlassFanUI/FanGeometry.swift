@@ -6,8 +6,8 @@ import Foundation
 ///
 /// Designed on the icon canvas as direction A ("six swept"): six crescent blades,
 /// tips swept back against the spin. The numbers here are the contract;
-/// `Scripts/make-icon.swift` carries a copy of them and
-/// `design/glassfan-icon/fan_geometry.py` is where they were drawn.
+/// the blades in `Resources/AppIcon.icon` were drawn from them, at a radius of 395
+/// on its 1024-point canvas.
 ///
 /// Units: radius 1 at the tips, centre at the origin, y pointing down, angle 0
 /// straight up and positive angles clockwise on screen - the way the disc spins.

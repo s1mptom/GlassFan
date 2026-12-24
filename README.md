@@ -43,7 +43,12 @@ actual work.
   its own colour, the rest dashed, each numbered at its end and each showing where its own
   sensors stand at the moment.
 - **Driven by the sensors you pick** — a curve follows the hottest of any set of
-  sensors, with hysteresis and smoothing so the fans do not hunt.
+  sensors, with hysteresis and smoothing so the fans do not hunt: they speed up in
+  seconds, slow down over a minute or so, and a stopped fan is not started by a spike.
+- **Quiet, Normal, Cold** — one switch, in the menu bar and on the Fans screen, that runs
+  every curve at 70, 100 or 135 per cent of its speed without redrawing any of them.
+- **All fans together** — a change to one fan's settings goes to the others, scaled to each
+  one's own maximum.
 - **Every sensor, named** — all ~220 temperature keys, grouped (CPU cores, GPU
   clusters, memory, SoC heatsinks, SSD, battery, chassis, power, board). The
   essential 40–55 are shown by default, in a fixed order that does not jump around;
@@ -54,12 +59,14 @@ actual work.
   palette has that stay apart for everyone; ticking a seventh is refused where you tick
   it rather than accepted and then not drawn.
 - **Menu bar** — the hottest reading at a fixed width, so the items beside it stay
-  put; both fans, the mode switch and the headline temperatures one click away. With the
-  window closed the Dock icon can go too (Settings › Glass).
+  put; both fans, the mode switch, the profile and the headline temperatures one click
+  away. With the window closed the Dock icon can go too, and GlassFan can open at login as
+  the menu bar item alone (Settings › The app).
 - **Liquid Glass throughout** — the screens are one grid of cards, the tabs sit in the
   window's own toolbar row, frost and tone are yours to set, and the selection is a drop
-  of glass you can pick up — in the segmented controls and in the curve list, off one
-  shader and one set of springs (below).
+  of glass you can pick up. In the segmented controls it is the system's own on macOS 27;
+  in the curve list, under a curve point being dragged, and on macOS 26 it is GlassFan's,
+  made to the same recipe (below).
 - **Safe by construction** — the app holds no privileges; if it *crashes* the fans stay
   managed, and if the daemon stops they go back to the system. Quitting GlassFan on
   purpose hands the fans back to the system and leaves your settings alone — they apply
@@ -104,7 +111,10 @@ Under the chart are two dials, and they belong to the fan rather than to any one
   holds its own, so a group that is cooling cannot drag another group's demand down
   with it.
 - **Smoothing** eases the target towards what the curve asks for instead of stepping to
-  it, so a spike does not become an audible jump. Except at a stop: easing only ever
+  it, so a spike does not become an audible jump. A fall is eased three times as slowly as
+  a rise: heat is answered, and a pause in the work is not a reason to spin down and up
+  again. A stopped fan starts once the eased demand is nearly what the curve asks, not at
+  the first warm reading. Except at a stop: easing only ever
   approaches zero, and below the fan's floor a smaller target does not slow it down
   anyway, so on the way down the target goes to zero rather than creeping towards it —
   a fan told to stop stops.
@@ -225,7 +235,8 @@ The fans return to system control as soon as the daemon stops.
 ## Build from source
 
 You need **Xcode 26** and its **Metal toolchain** (Xcode 26 ships the Metal compiler as
-a separate component; the glass drop is a Metal shader):
+a separate component; the glass drop is a Metal shader). Built with Xcode 27, the app uses
+macOS 27's own tab picker; built with 26, it draws its drop there itself:
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain
@@ -281,36 +292,30 @@ and the "Open Anyway" step disappears for everyone. It needs these repository se
   <img src="docs/lens.png" width="760" alt="The tab strip's selection lifted into a drop of glass, caught between two tabs">
 </p>
 
-macOS 26 gives the liquid lens — the drop you can push around a segmented control on
-iOS — only to its own sliders and switches. GlassFan's segmented controls and its curve
-list build one: press anywhere and the selection lifts into a drop that follows the
-pointer, draws out with speed and settles onto whatever you let go over.
+macOS 27 has the liquid drop — the one you can push around a segmented control on iOS — in
+its own tab picker, and there GlassFan's segmented controls are that picker. macOS 26 kept
+it to sliders and switches, and neither has one for a list of cards or for a point on a
+chart. Those are GlassFan's own: press, and the selection lifts into a drop that follows
+the pointer, draws out with speed and settles onto whatever you let go over.
 
-Its look was fitted rather than guessed. Activity Monitor's segmented control was pressed
-with real mouse events and held still at fifteen places, in the dark appearance and in
-the light, and every part of GlassFan's drop was fitted against those frames on a bench
-of its own. What they showed:
+It was made by taking Apple's apart. The system control was held down in a window of the
+bench's own, its layers read and switched off one at a time, over plain grounds, stripes
+and a grid, at four sizes. Everything in it is a share of the drop's height *H*, and every
+bevel is the same quarter circle, `1 − √(1 − (1 − d/h)²)` at a depth *d*:
 
-- **The glass hardly magnifies.** Labels under Apple's drop come out a tenth bigger, but
-  each about its own middle — two words under one drop grow about two different
-  points — so it is the control drawing them bigger, not the glass bending them. The
-  track stays where it is, round ends and all.
-- **The rim is a few parts, not one bevel:** a dark hairline; a thin line of colour —
-  what lies four points further in, pulled out to the edge, its channels parted, softer
-  and wider round the ends; and glass that dims what it covers.
-- **The dark band inside the top and bottom belongs to the track, not to the drop.**
-  Under the glass the track's own rim shows the window beyond its edge, which is why the
-  track looks narrower inside the drop — and the band stays put while the drop's outline
-  moves over it.
-- **The drop casts a shadow**, mostly downward, and is a shade darker under its top edge.
-  Both are a few per cent: plain on white, next to invisible on dark, which is why only
-  the light frames gave them away. Dark and light are the same drop in two tones.
-- **Its outline is SwiftUI's continuous capsule**, to a tenth of a point.
+- **The ground is bent outward.** Over the outer 0.55 *H* the track is seen from up to nine
+  points further out, half along the edge's normal and half along an oval's — which is why
+  it looks narrower inside the drop, and its ends rounder.
+- **The labels are a layer of their own:** a tenth bigger, each about its own middle, and
+  only at the very rim is a second copy pulled in over them.
+- **Everything is pulled in at the edge,** by 0.15 *H* over the outer 0.1 *H*.
+- **The colours part along the edge,** not across it, in seven taps, and fade out by 0.2 *H*.
+- **The light comes from above:** a one-point line and a wide soft bevel, both added to what
+  is under them, both gone by the sides. A dark line runs outside the edge, at the ends only.
+- **The shadow is a ring** eight points down. Dark and light are the same drop.
 
-So the tracks and the curve cards are drawn as Activity Monitor's track is — a lit top
-edge, a glow along the bottom — because that is what the rim is made of. The Metal shader
-samples the rim four times a pixel, so the pulled-in line stays smooth at any zoom, and
-each appearance has its own set of numbers, all of them in `LensTuning` beside the shader.
+`GlassLens.metal` is that recipe, once, for a capsule, a card and a circle. Beside the
+system's control over the same ground it differs by about 1.5 levels in 255.
 
 Its position, width, lift and stretch are four hand-stepped springs, so a click glides in
 one motion and a stalled frame pauses the drop instead of making it jump. At rest none of
@@ -499,6 +504,13 @@ silicon, сделанный под macOS 26 и Liquid Glass.
   (macOS спросит пароль один раз).
 - **Режимы:** Системный, Фиксированный, Кривая. Кривая может опускаться до 0 —
   вентилятор остановится.
+- **Профили «Тихо», «Норма», «Холод»** — в меню-баре и на экране вентиляторов: те же
+  кривые на 70, 100 или 135 % оборотов. **«Все вентиляторы вместе»** переносит настройки
+  одного на остальные, с поправкой на максимум каждого.
+- **Без рывков:** обороты растут за секунды, а падают втрое медленнее, и стоящий вентилятор
+  не заводится от короткого всплеска.
+- **Открывать при входе в систему** (Настройки → Приложение): только значок в меню-баре,
+  без окна.
 - **До трёх кривых на вентилятор**, у каждой свой набор датчиков: кривая берёт самый
   горячий из своих, прогоняет через свою линию, а вентилятор крутится на максимуме из
   того, что они просят. Победившая и есть «ведущая» — она подписана у вентилятора,

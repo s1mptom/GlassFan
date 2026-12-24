@@ -1,12 +1,15 @@
 import SwiftUI
+import ServiceManagement
 import FanKit
 
 struct SettingsView: View {
     @Environment(DaemonClient.self) private var client
     @Environment(DaemonInstaller.self) private var installer
-    @AppStorage(GlassStyle.frostKey) private var frost = GlassStyle.defaultFrost
-    @AppStorage(GlassStyle.tintKey) private var tint = GlassStyle.defaultTint
+    @Bindable private var window = WindowState.shared
     @AppStorage(DockPresence.key) private var hidesFromDock = false
+    /// The system's to know, not ours to store: it can be switched off in System Settings.
+    @State private var loginStatus = LaunchAtLogin.status
+    @State private var loginError: String?
 
     private func configBinding() -> Binding<AppConfig>? {
         guard let current = client.draftConfig ?? client.snapshot?.config else { return nil }
@@ -16,69 +19,65 @@ struct SettingsView: View {
         )
     }
 
-    /// Four cards filling the window two by two. Should they ever outgrow it - a
-    /// long message from the installer, a smaller window - the same grid scrolls.
+    /// Four cards two by two, each row as tall as its fuller card. Should they ever outgrow
+    /// the window - a long message from the installer, a smaller window - they scroll.
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            grid(filling: true)
-            ScrollView {
-                grid(filling: false)
-            }
-            .scrollContentBackground(.hidden)
-        }
-        .padding(.horizontal, Metrics.page)
-        .padding(.top, Metrics.gap)
-        .padding(.bottom, Metrics.page)
-    }
-
-    private func grid(filling: Bool) -> some View {
-        VStack(spacing: Metrics.gap) {
-            row(filling: filling) {
-                Group {
-                    if let config = configBinding() {
-                        safety(config)
-                    } else {
-                        daemonMissing
+        ScrollView {
+            VStack(spacing: Metrics.gap) {
+                row {
+                    Group {
+                        if let config = configBinding() {
+                            safety(config)
+                        } else {
+                            daemonMissing
+                        }
                     }
+                    .settingsCard().riseIn(0.02)
+                    glass.settingsCard().riseIn(0.08)
                 }
-                .settingsCard().riseIn(0.02)
-                glass.settingsCard().riseIn(0.08)
+                row {
+                    daemon.settingsCard().riseIn(0.14)
+                    app.settingsCard().riseIn(0.20)
+                }
             }
-            row(filling: filling) {
-                daemon.settingsCard().riseIn(0.14)
-                panic.settingsCard().riseIn(0.20)
-            }
+            .padding(.horizontal, Metrics.page)
+            .padding(.top, Metrics.gap)
+            .padding(.bottom, Metrics.page)
         }
+        .scrollContentBackground(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
-    /// Two cards side by side, as tall as each other: sharing the window's height
-    /// when filling it, as tall as the taller one's content when scrolling.
-    private func row(filling: Bool, @ViewBuilder _ cards: () -> some View) -> some View {
+    /// Two cards side by side, as tall as each other.
+    private func row(@ViewBuilder _ cards: () -> some View) -> some View {
         HStack(alignment: .top, spacing: Metrics.gap) { cards() }
-            .fixedSize(horizontal: false, vertical: !filling)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func safety(_ config: Binding<AppConfig>) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             SectionCaption(text: L10n.t("Безопасность", "Safety"))
-            LabelledSlider(
-                title: L10n.t("Аварийный порог", "Emergency threshold"),
-                valueText: Format.temperatureFine(config.wrappedValue.emergencyTemp),
-                value: config.emergencyTemp,
-                range: AppConfig.emergencyRange,
-                step: 1,
-                footnote: L10n.t("Выше этой температуры кривая игнорируется и вентиляторы уходят на максимум.",
-                                 "Above this the curve is abandoned and the fans go to full speed."),
-                tint: Palette.heat
-            )
-            LabelledSlider(
-                title: L10n.t("Интервал опроса", "Sampling interval"),
-                valueText: String(format: L10n.t("%.2f с", "%.2f s"),
-                                  config.wrappedValue.pollInterval),
-                value: config.pollInterval,
-                range: AppConfig.pollRange,
-                step: 0.25
-            )
+            HeldEdit(config.emergencyTemp) { threshold in
+                LabelledSlider(
+                    title: L10n.t("Аварийный порог", "Emergency threshold"),
+                    valueText: Format.temperatureFine(threshold.wrappedValue),
+                    value: threshold,
+                    range: AppConfig.emergencyRange,
+                    step: 1,
+                    footnote: L10n.t("Выше этой температуры кривая игнорируется и вентиляторы уходят на максимум.",
+                                     "Above this the curve is abandoned and the fans go to full speed."),
+                    tint: Palette.heat
+                )
+            }
+            HeldEdit(config.pollInterval) { interval in
+                LabelledSlider(
+                    title: L10n.t("Интервал опроса", "Sampling interval"),
+                    valueText: String(format: L10n.t("%.2f с", "%.2f s"), interval.wrappedValue),
+                    value: interval,
+                    range: AppConfig.pollRange,
+                    step: 0.25
+                )
+            }
         }
     }
 
@@ -93,7 +92,7 @@ struct SettingsView: View {
     }
 
     private var isDefaultGlass: Bool {
-        abs(frost - GlassStyle.defaultFrost) < 0.001 && abs(tint - GlassStyle.defaultTint) < 0.001
+        abs(window.frost - GlassStyle.defaultFrost) < 0.001 && abs(window.tint - GlassStyle.defaultTint) < 0.001
     }
 
     private var glass: some View {
@@ -108,8 +107,8 @@ struct SettingsView: View {
                     if !isDefaultGlass {
                         Button(L10n.t("Сбросить", "Reset")) {
                             withAnimation(.easeOut(duration: 0.25)) {
-                                frost = GlassStyle.defaultFrost
-                                tint = GlassStyle.defaultTint
+                                window.frost = GlassStyle.defaultFrost
+                                window.tint = GlassStyle.defaultTint
                             }
                         }
                         .buttonStyle(.plain)
@@ -121,33 +120,59 @@ struct SettingsView: View {
                 .animation(.easeOut(duration: 0.2), value: isDefaultGlass)
             LabelledSlider(
                 title: L10n.t("Матовость", "Frost"),
-                valueText: "\(Int(frost * 100)) %",
-                value: $frost, range: GlassStyle.frostRange, step: nil
+                valueText: "\(Int(window.frost * 100)) %",
+                value: $window.frost, range: GlassStyle.frostRange, step: nil
             )
             LabelledSlider(
                 title: L10n.t("Тон", "Tone"),
-                valueText: tint == 0 ? L10n.t("ровно", "neutral") : String(format: "%+.0f %%", tint * 100),
-                value: $tint, range: GlassStyle.tintRange, step: nil,
+                valueText: window.tint == 0 ? L10n.t("ровно", "neutral") : String(format: "%+.0f %%", window.tint * 100),
+                value: $window.tint, range: GlassStyle.tintRange, step: nil,
                 footnote: L10n.t("Регулирует подложку окна. Карточки всегда прозрачные.",
                                  "Adjusts the window backing. The cards stay clear.")
             )
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("Убирать из Дока, когда окно закрыто", "Hide from the Dock while the window is closed"))
-                        .font(.system(size: 13))
-                    Text(L10n.t("GlassFan остаётся в строке меню.", "GlassFan stays in the menu bar."))
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.ink.opacity(0.55))
-                }
-                Spacer(minLength: 0)
-                Toggle(L10n.t("Убирать из Дока, когда окно закрыто", "Hide from the Dock while the window is closed"),
-                       isOn: $hidesFromDock)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            .onChange(of: hidesFromDock) { DockPresence.settingChanged() }
         }
+    }
+
+    private var app: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SectionCaption(text: L10n.t("Приложение", "The app"))
+            SettingsToggle(
+                title: L10n.t("Открывать при входе в систему", "Open at login"),
+                note: L10n.t("Только значок в строке меню, без окна.", "Just the menu bar item, with no window."),
+                isOn: Binding(get: { loginStatus == .enabled || loginStatus == .requiresApproval }, set: setLogin))
+            if loginStatus == .requiresApproval {
+                HStack(spacing: 10) {
+                    Text(L10n.t("macOS ждёт разрешения в объектах входа.", "macOS is waiting for approval in Login Items."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.heat)
+                    Button(L10n.t("Открыть", "Open")) { SMAppService.openSystemSettingsLoginItems() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
+            }
+            if let loginError {
+                Text(loginError).font(.system(size: 12)).foregroundStyle(Palette.critical)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            SettingsToggle(
+                title: L10n.t("Убирать из Дока, когда окно закрыто", "Hide from the Dock while the window is closed"),
+                note: L10n.t("GlassFan остаётся в строке меню.", "GlassFan stays in the menu bar."),
+                isOn: $hidesFromDock)
+                .onChange(of: hidesFromDock) { DockPresence.settingChanged() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginStatus = LaunchAtLogin.status
+        }
+    }
+
+    private func setLogin(_ on: Bool) {
+        do {
+            try LaunchAtLogin.set(on)
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+        }
+        loginStatus = LaunchAtLogin.status
     }
 
     private var daemon: some View {
@@ -204,6 +229,7 @@ struct SettingsView: View {
                 Button(L10n.t("Установить", "Install")) { installer.install() }
                     .buttonStyle(.glassProminent)
             }
+            if client.isConnected { release }
             Spacer(minLength: 0)
             HStack(spacing: 16) {
                 Text(L10n.t("Демон \(client.snapshot?.daemonVersion ?? "—")",
@@ -219,22 +245,44 @@ struct SettingsView: View {
         }
     }
 
-    private var panic: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionCaption(text: L10n.t("Если что-то пошло не так", "If something looks wrong"))
-            Text(L10n.t("Переводит все вентиляторы в авто и сбрасывает режимы — управление возвращается системе.",
-                        "Puts every fan back on auto and clears the modes; the system takes over."))
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.ink.opacity(0.62))
-                .fixedSize(horizontal: false, vertical: true)
+    private var release: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Button {
                 client.releaseAll()
             } label: {
                 Label(L10n.t("Отпустить все вентиляторы", "Release all fans"),
                       systemImage: "arrow.uturn.backward")
             }
-            .buttonStyle(.glassProminent)
-            .tint(Palette.critical)
+            .buttonStyle(.glass)
+            .foregroundStyle(Palette.critical)
+            Text(L10n.t("Если что-то не так: все вентиляторы в авто, управление — системе.",
+                        "If something looks wrong: every fan back on auto, the system in charge."))
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A switch with what it does under it.
+private struct SettingsToggle: View {
+    let title: String
+    let note: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13))
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.ink.opacity(0.55))
+            }
+            Spacer(minLength: 0)
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
         }
     }
 }
