@@ -312,7 +312,13 @@ final class Daemon {
         stateLock.unlock()
         // The watchdog does this as well, but this loop is the first awake four times out
         // of five, and leaves it nothing to see.
-        if case .slept(let seconds) = pause { handBackAfterSleep(seconds) }
+        // And the controllers are told how long it was: one that went to sleep easing down from
+        // full speed would take that up again on a Mac that has been cold for hours.
+        var interval = config.pollInterval
+        if case .slept(let seconds) = pause {
+            handBackAfterSleep(seconds)
+            interval = seconds
+        }
 
         enter("reading sensors")
         defer { enter(Self.betweenTicks) }
@@ -334,7 +340,7 @@ final class Daemon {
         for fan in hardware.fans {
             guard var controller = controllers[fan.index] else { continue }
             let decided = controller.update(temperatures: temperatures, emergencyTemp: config.emergencyTemp,
-                                            profile: config.profile, interval: config.pollInterval)
+                                            profile: config.profile, interval: interval)
             controllers[fan.index] = controller
             // Suspended is not a mode, so the controller still runs and the chart
             // still has a driving temperature to show when the app comes back. It is
@@ -537,11 +543,8 @@ final class Daemon {
             case .ticking:
                 break
             case .slept(let seconds):
+                // The clocks are left as they are, for the loop to see the sleep as well.
                 self.handBackAfterSleep(seconds)
-                self.stateLock.lock()
-                self.lastTick = Date()
-                self.lastTickAwake = Self.awakeSeconds()
-                self.stateLock.unlock()
             case .stalled(let seconds):
                 Log.error("control loop stalled for \(Int(seconds))s (\(stage)) - releasing fans to the system")
                 self.hardware.releaseAll()

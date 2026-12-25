@@ -32,6 +32,9 @@ actual work.
 - **Per-fan modes** — System (automatic), Fixed speed, or Curve. On M3 and later,
   taking a fan from the system takes five to thirteen seconds — the thermal manager has
   to let go first — and the interface says so rather than pretending to be in charge.
+- **Fixed speed on a ring** — drag the knob round the dial, or click anywhere on the ring,
+  to hold a fan at a speed from a standstill to its maximum, in steps of 50 rpm. The arc and
+  the number are what you set; the blades and the line below show what the fan is doing now.
 - **Curves you drag** — temperature against speed, with the point's exact values
   beside the pointer as you set it. A curve can go to 0 rpm: Apple silicon fans stop
   completely when told to, and run steadily well below the SMC's advertised minimum.
@@ -42,6 +45,9 @@ actual work.
   together: the one being edited in front, the one actually driving the fan picked out in
   its own colour, the rest dashed, each numbered at its end and each showing where its own
   sensors stand at the moment.
+- **Where the fan has been** — behind the live dot the curve editor draws a fading trail: the
+  last three minutes, by the temperature that drove the fan and the speed it ran at, so you
+  can see how far it lags behind its curve.
 - **Driven by the sensors you pick** — a curve follows the hottest of any set of
   sensors, with hysteresis and smoothing so the fans do not hunt: they speed up in
   seconds, slow down over a minute or so, and a stopped fan is not started by a spike.
@@ -57,16 +63,19 @@ actual work.
 - **Live chart** — 5, 15 or 30 minutes of history, kept across daemon restarts and
   broken cleanly across sleep. Six sensors at a time, which is how many colours the
   palette has that stay apart for everyone; ticking a seventh is refused where you tick
-  it rather than accepted and then not drawn.
+  it rather than accepted and then not drawn. Under the pointer, a dot marks where each
+  line stands at that moment.
 - **Menu bar** — the hottest reading at a fixed width, so the items beside it stay
   put; both fans, the mode switch, the profile and the headline temperatures one click
   away. With the window closed the Dock icon can go too, and GlassFan can open at login as
   the menu bar item alone (Settings › The app).
 - **Liquid Glass throughout** — the screens are one grid of cards, the tabs sit in the
-  window's own toolbar row, frost and tone are yours to set, and the selection is a drop
-  of glass you can pick up. In the segmented controls it is the system's own on macOS 27;
-  in the curve list, under a curve point being dragged, and on macOS 26 it is GlassFan's,
-  made to the same recipe (below).
+  window's own toolbar row, and each fan's speed stands on a disc of clear glass over its
+  turning blades. The window's glass comes in four kinds — clear, frosted, night and day —
+  with frost and tone to fine-tune it, and the selection is a drop of glass you can pick
+  up. In the segmented controls it is the system's own on macOS 27; in the curve list,
+  under a curve point being dragged, and on macOS 26 it is GlassFan's, made to the same
+  recipe (below).
 - **Safe by construction** — the app holds no privileges; if it *crashes* the fans stay
   managed, and if the daemon stops they go back to the system. Quitting GlassFan on
   purpose hands the fans back to the system and leaves your settings alone — they apply

@@ -152,7 +152,7 @@ struct OverviewView: View {
         // too hot, so they get the alarm colour rather than the grey a fan on auto
         // gets. Taking control is neither, and stays grey.
         let accent: Color = alerting ? Palette.critical
-                                     : controlled ? Palette.calm : Palette.ink.opacity(0.66)
+                                     : controlled ? Palette.calmInk : Palette.ink.opacity(0.66)
 
         // The chip is the way into that fan's settings: one click lands on the
         // Fans screen with this fan already selected.
@@ -168,7 +168,7 @@ struct OverviewView: View {
             } else if controlled && fan.mode == .curve {
                 Image(systemName: "chart.line.uptrend.xyaxis")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Palette.calm)
+                    .foregroundStyle(Palette.calmInk)
             }
             Text(label)
                 .font(.system(size: 12, weight: .semibold))

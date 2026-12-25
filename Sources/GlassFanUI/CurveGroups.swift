@@ -116,7 +116,7 @@ struct CurveGroups: View {
     private func tags(_ index: Int) -> some View {
         HStack(spacing: 5) {
             if index == editing {
-                Text(L10n.t("правится", "editing")).foregroundStyle(Palette.calm)
+                Text(L10n.t("правится", "editing")).foregroundStyle(Palette.calmInk)
             }
             if index == driving {
                 Text(L10n.t("крутит", "driving")).foregroundStyle(Palette.heat)

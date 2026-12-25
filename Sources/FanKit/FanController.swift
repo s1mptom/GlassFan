@@ -51,14 +51,19 @@ public struct FanController {
     }
 
     /// The sensors of the fan's own curves. A fan that never followed one has none, and
-    /// may be held at a stop: it goes by the CPU, by the sensors charted out of the box.
-    /// Not by everything filed under the CPU - on a chip nobody measured, one key there
-    /// that always reads high would hold the fan at full speed for good.
+    /// may be held at a stop: it goes by the CPU, by its sensors charted out of the box and
+    /// every part of it the catalogue names - without a sensor for the CPU's maximum the
+    /// charted ones are two of its cores. Not by everything filed under the CPU: on a chip
+    /// nobody measured, one key there that always reads high would hold the fan at full
+    /// speed for good.
     private static func watchedWhenFixed(_ settings: FanSettings, _ sensors: [String]) -> [String] {
         let own = settings.allSensorKeys.filter(sensors.contains)
         guard own.isEmpty else { return own }
-        return SensorCatalog.trackedDefaults(available: sensors)
-            .filter { SensorCatalog.info(for: $0).group == .cpu }
+        let charted = SensorCatalog.trackedDefaults(available: sensors)
+        return sensors.filter {
+            let info = SensorCatalog.info(for: $0)
+            return info.group == .cpu && (info.essential || charted.contains($0))
+        }
     }
 
     public mutating func reset() {

@@ -3,7 +3,8 @@ import AppKit
 import FanKit
 
 /// Ready-made glass: a setting of both dials under one name. Chosen by eye over light and
-/// dark wallpapers, to be told apart at a glance and read over any of them.
+/// dark wallpapers, to be told apart at a glance. The main text reads over any of them;
+/// coloured words and captions grow faint on Clear and Frosted over a white window.
 enum GlassKind: CaseIterable {
     case clear, frosted, night, day
 

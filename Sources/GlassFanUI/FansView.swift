@@ -4,6 +4,7 @@ import FanKit
 struct FansView: View {
     @Environment(DaemonClient.self) private var client
     @Environment(DaemonInstaller.self) private var installer
+    @Environment(\.colorScheme) private var scheme
     private var window: WindowState { .shared }
     @State private var hoveredFan: Int?
     /// Per fan, which of its curves is being edited.
@@ -152,7 +153,7 @@ struct FansView: View {
                     Text(modeCaption(item))
                         .font(.system(size: 12))
                         .foregroundStyle(item.alerting ? Palette.critical
-                                         : item.forced ? Palette.calm : Palette.quiet)
+                                         : item.forced ? Palette.calmInk : Palette.quiet)
                 }
                 Spacer(minLength: 0)
             }
@@ -161,7 +162,8 @@ struct FansView: View {
             .background {
                 RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
                     .fill(Palette.ink.opacity(isSelected ? 0.075 : hoveredFan == item.index ? 0.055 : 0.03))
-                CardGround().opacity(isSelected ? 1 : 0.6)
+                // On light glass the ground is white too, and would take back what the ink marks.
+                CardGround().opacity(isSelected && scheme == .dark ? 1 : 0.6)
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.85), value: fan?.index)
             .contentShape(Rectangle())
@@ -502,7 +504,7 @@ struct SensorPicker: View {
                     Button(L10n.t("Снять все", "Clear all")) { selection.removeAll() }
                         .buttonStyle(.plain)
                         .font(.system(size: 11))
-                        .foregroundStyle(Palette.calm)
+                        .foregroundStyle(Palette.calmInk)
                 }
             }
         }

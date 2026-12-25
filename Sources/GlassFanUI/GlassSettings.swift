@@ -35,7 +35,7 @@ struct GlassSettings: View {
                     Button(L10n.t("Сбросить", "Reset")) { GlassStyle.defaultKind.putInForce() }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.calm)
+                        .foregroundStyle(Palette.calmInk)
                         .transition(.opacity)
                 }
             }

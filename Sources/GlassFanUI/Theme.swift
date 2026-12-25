@@ -94,6 +94,8 @@ enum Palette {
 
     static let critical = Color.adaptive(light: "#e34948", dark: "#e66767")
     static let calm = Color.adaptive(light: "#2a78d6", dark: "#3987e5")
+    /// The same for words: at 11 points the line's blue sinks into dark glass over a white window.
+    static let calmInk = Color.adaptive(light: "#2a78d6", dark: "#7db4ff")
 
     /// Warm accent for a single hot number. Deliberately NOT a chart series colour:
     /// it is lighter than the validated steps and would collide with the aqua series

@@ -107,7 +107,7 @@ struct GlassStyleTests {
 
     /// By the arithmetic of the two veils, over a wallpaper with nothing else on it. A white
     /// one is the usual case, not the worst: it is any document window behind this one.
-    @Test("ready-made glass can be read over white and over black", arguments: GlassKind.allCases, [0.0, 1.0])
+    @Test("the main text on ready-made glass can be read over white and over black", arguments: GlassKind.allCases, [0.0, 1.0])
     func kindsAreReadable(kind: GlassKind, wallpaper: Double) {
         let frosted = wallpaper + (GlassStyle.materialLevel - wallpaper) * GlassStyle.frostOpacity(kind.frost)
         let tone = GlassStyle.toneIsWhite(kind.tint) ? 1.0 : 0

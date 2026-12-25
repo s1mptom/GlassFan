@@ -184,7 +184,12 @@ struct PagesTests {
         next.save()
         let third = WindowState(defaults: defaults)
         #expect(third.fan == 1 && third.sensorFilter == .charted && !third.sensorsAscend)
-        // Never touched, so never written: a later version may choose another default.
-        #expect(defaults.object(forKey: GlassStyle.tintKey) == nil)
+        // The dials are saved together: the one left alone would follow the Mac's appearance.
+        #expect(defaults.double(forKey: GlassStyle.tintKey) == state.tint)
+        // Older versions saved only the one that was moved, and the other's default was this.
+        defaults.removeObject(forKey: GlassStyle.frostKey)
+        defaults.set(-0.3, forKey: GlassStyle.tintKey)
+        let old = WindowState(defaults: defaults)
+        #expect(old.frost == 0.5 && old.tint == -0.3)
     }
 }

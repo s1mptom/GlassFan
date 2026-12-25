@@ -56,6 +56,8 @@ struct SpeedRing: View {
             .onKeyPress(keys: [.leftArrow, .downArrow, .rightArrow, .upArrow, .home, .end],
                         phases: [.down, .repeat], action: take)
             .accessibilityRepresentation { spoken }
+            // A window closed under the hand never sends the gesture its end.
+            .onDisappear { grip = nil; bladesRPM = nil }
     }
 
     private func take(_ press: KeyPress) -> KeyPress.Result {

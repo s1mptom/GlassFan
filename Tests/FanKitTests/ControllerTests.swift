@@ -147,6 +147,36 @@ struct ControllerTests {
         #expect(own.update(temperatures: ["TCMz": 96, "Ts0P": 30], emergencyTemp: 95) == 0)
     }
 
+    /// Two of its cores were all that was watched, and the work may be on the others.
+    private static let cores = ["Tp01", "Tp05", "Tp09", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0T", "Tp02", "Tp06", "Tp0A", "Tp0E"]
+        .filter { SensorCatalog.info(for: $0).essential }
+
+    @Test("without a sensor for the CPU's maximum a stopped fan goes by every core", .enabled(if: cores.count > 2))
+    func emergencyOnAnyCore() {
+        for hot in Self.cores {
+            var c = held(at: 0, on: Self.cores)
+            let temps = Dictionary(uniqueKeysWithValues: Self.cores.map { ($0, $0 == hot ? 110.0 : 60) })
+            #expect(c.update(temperatures: temps, emergencyTemp: 95) == 5348, "\(hot)")
+        }
+    }
+
+    @Test("a fixed speed goes by the sensors its curves have now, and a reset ends the emergency")
+    func emergencyFollowsTheSettings() {
+        var c = held(at: 0, watching: ["Ts0P"])
+        c.settings.curves[0].sensorKeys = ["TCMz"]
+        #expect(c.update(temperatures: ["TCMz": 96, "Ts0P": 30], emergencyTemp: 95) == 5348)
+        c.reset()
+        #expect(!c.isEmergency)
+    }
+
+    /// What the daemon counts on after a sleep, when it gives the whole of it as the interval.
+    @Test("a night's sleep ends the way down from an emergency")
+    func emergencySleptOff() {
+        var c = held(at: 0, watching: ["TCMz"], smoothing: 0.9)
+        #expect(c.update(temperatures: ["TCMz": 96], emergencyTemp: 95) == 5348)
+        #expect(c.update(temperatures: ["TCMz": 30], emergencyTemp: 95, interval: 28_800) == 0)
+    }
+
     @Test("a reading that is missing or impossible neither starts an emergency nor ends one",
           arguments: [FanMode.curve, .fixed])
     func emergencyWithoutReadings(mode: FanMode) {

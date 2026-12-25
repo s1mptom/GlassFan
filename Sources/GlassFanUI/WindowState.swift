@@ -14,8 +14,8 @@ final class WindowState {
 
     /// Remembered between launches, so the app reopens where it was left.
     var screen: Screen { didSet { keep(screen.rawValue, Screen.storageKey) } }
-    var frost: Double { didSet { keep(frost, GlassStyle.frostKey) } }
-    var tint: Double { didSet { keep(tint, GlassStyle.tintKey) } }
+    var frost: Double { didSet { keepGlass() } }
+    var tint: Double { didSet { keepGlass() } }
     /// Which fan the Fans screen shows: the overview points it at one before turning to it.
     var fan: Int { didSet { keep(fan, "fans.selected") } }
     /// One set of settings for every fan, each at its own maximum.
@@ -36,13 +36,21 @@ final class WindowState {
             defaults.object(forKey: key) == nil ? fallback : defaults.double(forKey: key)
         }
         let glass = GlassStyle.defaultKind
-        frost = number(GlassStyle.frostKey, glass.frost)
-        tint = number(GlassStyle.tintKey, glass.tint)
+        // One dial saved alone is an older version's: the other stood at that version's default.
+        let old = (defaults.object(forKey: GlassStyle.frostKey) == nil) != (defaults.object(forKey: GlassStyle.tintKey) == nil)
+        frost = number(GlassStyle.frostKey, old ? 0.5 : glass.frost)
+        tint = number(GlassStyle.tintKey, old ? (glass == .night ? -0.5 : 0.5) : glass.tint)
         fan = defaults.integer(forKey: "fans.selected")
         fansLinked = defaults.bool(forKey: "fans.linked")
         sensorFilter = defaults.string(forKey: "sensors.filter").flatMap(SensorFilter.init) ?? .essential
         sensorSort = defaults.string(forKey: "sensors.sort").flatMap(SensorSort.init) ?? .importance
         sensorsAscend = defaults.object(forKey: "sensors.ascending") == nil || defaults.bool(forKey: "sensors.ascending")
+    }
+
+    /// Both dials whichever moved: the one left alone must not follow the next default.
+    private func keepGlass() {
+        keep(frost, GlassStyle.frostKey)
+        keep(tint, GlassStyle.tintKey)
     }
 
     private func keep(_ value: Any, _ key: String) {

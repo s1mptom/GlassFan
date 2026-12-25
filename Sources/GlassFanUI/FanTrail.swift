@@ -53,7 +53,9 @@ enum FanTrail {
 
     /// The sensors of the curve in charge, or nil when the fan follows none.
     private static func drivers(of fan: FanReading, in config: AppConfig) -> [String]? {
-        guard fan.mode == .curve, let curves = config.fans.first(where: { $0.id == fan.index })?.curves else { return nil }
+        // Without a temperature none of its sensors could be read, and the system had the fan.
+        guard fan.mode == .curve, fan.drivingTemp != nil,
+              let curves = config.fans.first(where: { $0.id == fan.index })?.curves else { return nil }
         let driving = fan.drivingCurve ?? 0
         return curves.indices.contains(driving) ? curves[driving].sensorKeys : nil
     }

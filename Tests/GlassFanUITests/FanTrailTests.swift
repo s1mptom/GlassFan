@@ -60,10 +60,15 @@ struct FanTrailTests {
         #expect(trail.count > 2)
     }
 
-    @Test("Another mode leaves no trail, and none leads across it")
-    func otherMode() {
-        let away = (10..<15).map { reading(at: Double($0)) { $0.fans[0].mode = .fixed; $0.fans[0].drivingCurve = nil } }
-        let after = trails((0..<10).map { reading(at: Double($0)) } + away + [reading(at: 15)])
+    @Test("Another mode leaves no trail, nor do sensors that cannot be read, and none leads across it", arguments: [
+        { $0.fans[0].mode = .fixed },
+        { $0.fans[0].drivingTemp = nil },
+    ] as [@Sendable (inout Snapshot) -> Void])
+    func away(_ change: @Sendable (inout Snapshot) -> Void) {
+        // The first curve in charge: it is the one a reading that names none is taken for.
+        let first: (inout Snapshot) -> Void = { $0.fans[0].drivingCurve = 0 }
+        let away = (10..<15).map { reading(at: Double($0)) { $0.fans[0].drivingCurve = nil; change(&$0) } }
+        let after = trails((0..<10).map { reading(at: Double($0), 70, 2000, first) } + away + [reading(at: 15, 70, 2000, first)])
         #expect(after[14] == after[9])
         #expect(after[15].last?.joined == false)
     }
