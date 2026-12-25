@@ -45,9 +45,9 @@ actual work.
   together: the one being edited in front, the one actually driving the fan picked out in
   its own colour, the rest dashed, each numbered at its end and each showing where its own
   sensors stand at the moment.
-- **Where the fan has been** — behind the live dot the curve editor draws a fading trail: the
-  last three minutes, by the temperature that drove the fan and the speed it ran at, so you
-  can see how far it lags behind its curve.
+- **A live dot with a tail** — the curve editor marks where the fan really is, by the
+  temperature that drives it and the speed it runs at. A sudden leap leaves a streak behind
+  the dot that thins, fades and is gone in half a second; a slow drift leaves none.
 - **Driven by the sensors you pick** — a curve follows the hottest of any set of
   sensors, with hysteresis and smoothing so the fans do not hunt: they speed up in
   seconds, slow down over a minute or so, and a stopped fan is not started by a spike.

@@ -19,8 +19,6 @@ struct CurveEditor: View {
     let limits: FanLimits
     let currentTemp: Double?
     let currentRPM: Double?
-    /// The way to there over the last three minutes, on the driving curve's temperature.
-    var trail: [FanTrail.Point] = []
     /// The slowest this fan has been watched actually turning, where that is known.
     /// Drawn instead of the SMC's advertised minimum, because it is the one a curve
     /// drawn below is really going to meet.
@@ -35,9 +33,8 @@ struct CurveEditor: View {
         heldAxis ?? CurveAxis(showing: curves.flatMap { $0.curve.points.map(\.temperature) } + readings)
     }
     private var tempRange: ClosedRange<Double> { axis.range }
-    /// The coldest and hottest the curves' sensors have stood while this has been open, and
-    /// on the trail before that. They widen the axis and never narrow it back, or a processor
-    /// at work would have it hopping.
+    /// The coldest and hottest the curves' sensors have stood while this has been open. They
+    /// widen the axis and never narrow it back, or a processor at work would have it hopping.
     @State private var readings: [Double] = []
 
     /// The edited curve. Read and written through `curves`, so everything that shaped
@@ -93,7 +90,7 @@ struct CurveEditor: View {
                 readout(in: plot)
             }
             .onChange(of: curveTemps, initial: true) {
-                let seen = readings + curveTemps.compactMap { $0 } + trail.map(\.temperature)
+                let seen = readings + curveTemps.compactMap { $0 }
                 let extremes = [seen.min(), seen.max()].compactMap { $0 }
                 if extremes != readings { readings = extremes }
             }
@@ -379,6 +376,15 @@ struct CurveEditor: View {
         .allowsHitTesting(false)
     }
 
+    /// Where the live dot's label goes: beside it, above it by the floor, and under it by the
+    /// right edge, where there is no room beside it and the label would lie on the dot. Little
+    /// by little there: a temperature trembling at the border would have it hopping.
+    static func label(by dot: CGPoint, in plot: CGRect) -> CGPoint {
+        let crowded = min(max((dot.x + 108 - plot.maxX) / 20, 0), 1)
+        return CGPoint(x: min(dot.x + 52, plot.maxX - 46),
+                       y: dot.y > plot.maxY - 31 ? dot.y - 20 : max(dot.y + 20 * crowded, plot.minY + 12))
+    }
+
     private func liveMarker(in plot: CGRect) -> some View {
         Group {
             if let currentTemp, let currentRPM {
@@ -388,15 +394,8 @@ struct CurveEditor: View {
                 // sits on the floor line instead, and the label says what the
                 // fan is really doing.
                 let marker = kept(CurvePoint(temperature: currentTemp, rpm: currentRPM), in: plot)
-                let nearFloor = marker.y > plot.maxY - 22
-                let readoutAt = CGPoint(x: min(marker.x + 52, plot.maxX - 46),
-                                        y: nearFloor ? marker.y - 20
-                                                     : min(max(marker.y, plot.minY + 12), plot.maxY - 12))
                 let reading = String(format: "%.0f° · %.0f", currentTemp, currentRPM)
-                LiveMarker(dot: marker, label: readoutAt, reading: reading,
-                           trail: FanTrail.marks(trail) {
-                               kept(CurvePoint(temperature: $0.temperature, rpm: $0.rpm), in: plot)
-                           },
+                LiveMarker(dot: marker, label: Self.label(by: marker, in: plot), reading: reading,
                            dimmed: inspected != nil)
             }
         }

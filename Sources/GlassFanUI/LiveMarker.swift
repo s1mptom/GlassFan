@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The live reading's dot, the trail behind it and the label beside it, moved by Core
-/// Animation.
+/// The live reading's dot, the tail it leaves on the run and the label beside it, moved by
+/// Core Animation.
 ///
 /// They were two SwiftUI views with `.animation(.easeInOut(duration: 0.8))` keyed on the
 /// reading - and a reading arrives every second, so an animation was in flight four
@@ -17,8 +17,6 @@ struct LiveMarker: NSViewRepresentable {
     /// The label's centre, in the same coordinates.
     var label: CGPoint
     var reading: String
-    /// Where the fan has been, oldest first, in the same coordinates.
-    var trail: [FanTrail.Mark]
     /// Dimmed while a point is being set, which is what matters then.
     var dimmed: Bool
     /// How long the glide takes, matching the animation it replaces.
@@ -27,7 +25,7 @@ struct LiveMarker: NSViewRepresentable {
     func makeNSView(context: Context) -> LiveMarkerView { LiveMarkerView() }
 
     func updateNSView(_ view: LiveMarkerView, context: Context) {
-        view.show(dot: dot, label: label, reading: reading, trail: trail, dimmed: dimmed, duration: duration)
+        view.show(dot: dot, label: label, reading: reading, dimmed: dimmed, duration: duration)
     }
 }
 
@@ -37,11 +35,10 @@ final class LiveMarkerView: NSView {
     private let labelLayer = CALayer()
     /// The dot's glow, inside its layer so that it goes where the dot goes.
     private let glowLayer = CAGradientLayer()
-    /// The trail so far, a picture: it fades and narrows along its way, which one shape
-    /// cannot, and nothing on it moves. Drawn once a reading.
-    private let trailLayer = CALayer()
-    /// The line from there to the dot. Shapes, for its end glides with the dot.
-    private let leadLayers = LiveMarkerView.strokes(freshness: 1).map { _ in CAShapeLayer() }
+    /// Its tail, inside it as well: a hundred points long, stretched to what the run asks for
+    /// and turned the way the dot came from.
+    private let tailLayer = CAGradientLayer()
+    private static let tailLength: CGFloat = 100
 
     /// What is drawn, so that nothing is rasterised twice for the same reading.
     private var drawnReading: String?
@@ -50,10 +47,8 @@ final class LiveMarkerView: NSView {
     /// them back without waiting for the next reading.
     private var dotAt: CGPoint = .zero
     private var labelAt: CGPoint = .zero
-    private var trail: [FanTrail.Mark] = []
-    /// The trail in the picture, counted up the screen.
-    private var drawnTrail: [FanTrail.Mark] = []
-    private var heat = NSColor.orange
+    /// The dot's glides, as far back as its tail reaches.
+    private var glides: [Glide] = []
     /// The first placing arrives with the screen; gliding in from a corner is not a
     /// reading moving.
     private var placed = false
@@ -63,8 +58,6 @@ final class LiveMarkerView: NSView {
     init() {
         super.init(frame: .zero)
         let root = CALayer()
-        root.addSublayer(trailLayer)
-        leadLayers.forEach(root.addSublayer)
         root.addSublayer(dotLayer)
         root.addSublayer(labelLayer)
         // Layer-hosting, and the layer is set before `wantsLayer`. The other way round
@@ -80,9 +73,21 @@ final class LiveMarkerView: NSView {
         glowLayer.locations = [0, 0.3, 0.6, 1]
         glowLayer.frame = dotLayer.bounds.insetBy(dx: -18, dy: -18)
         dotLayer.addSublayer(glowLayer)
-        for (layer, stroke) in zip(leadLayers, Self.strokes(freshness: 1)) {
-            layer.lineWidth = stroke.width
-        }
+        let length = Self.tailLength, middle = diameter / 2
+        let taper = CGMutablePath()
+        taper.move(to: .zero)
+        taper.addQuadCurve(to: CGPoint(x: length, y: middle), control: CGPoint(x: length * 0.4, y: middle * 0.6))
+        taper.addQuadCurve(to: CGPoint(x: 0, y: diameter), control: CGPoint(x: length * 0.4, y: middle * 1.4))
+        let mask = CAShapeLayer()
+        mask.path = taper
+        tailLayer.mask = mask
+        tailLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        tailLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        tailLayer.anchorPoint = CGPoint(x: 0, y: 0.5)
+        tailLayer.bounds = CGRect(x: 0, y: 0, width: length, height: diameter)
+        tailLayer.position = CGPoint(x: middle, y: middle)
+        tailLayer.transform = Self.stretch(.zero)
+        dotLayer.addSublayer(tailLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("LiveMarkerView is not made from a nib") }
@@ -93,8 +98,6 @@ final class LiveMarkerView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         redraw()
-        drawnTrail = []
-        drawTrail()
     }
 
     override func layout() {
@@ -103,16 +106,14 @@ final class LiveMarkerView: NSView {
         place(animated: false)
     }
 
-    func show(dot: CGPoint, label: CGPoint, reading: String, trail: [FanTrail.Mark],
-              dimmed: Bool, duration: CFTimeInterval) {
+    func show(dot: CGPoint, label: CGPoint, reading: String, dimmed: Bool, duration: CFTimeInterval) {
         dotAt = dot
         labelAt = label
-        self.trail = trail
         if reading != drawnReading { drawnReading = reading; redraw() }
         let settled = placed
         place(animated: settled, duration: duration)
         placed = true
-        for layer in [labelLayer, glowLayer, trailLayer] + leadLayers {
+        for layer in [labelLayer, glowLayer, tailLayer] {
             set(opacity: dimmed ? 0.25 : 1, on: layer, animated: settled)
         }
     }
@@ -124,7 +125,7 @@ final class LiveMarkerView: NSView {
     private func redraw() {
         let appearance = effectiveAppearance
         let scale = window?.backingScaleFactor ?? 2
-        var ink = NSColor.white, surface = NSColor.black
+        var heat = NSColor.orange, ink = NSColor.white, surface = NSColor.black
         appearance.performAsCurrentDrawingAppearance {
             // Settled here: left adaptive, it is asked again outside, and a light window on a
             // dark Mac got the dark one's orange with its next reading.
@@ -135,12 +136,7 @@ final class LiveMarkerView: NSView {
         withoutAnimation {
             dotLayer.backgroundColor = heat.cgColor
             glowLayer.colors = [0.5, 0.25, 0.07, 0].map { heat.withAlphaComponent($0).cgColor }
-            // One over another here, where the picture keeps the strongest: each adds what is missing.
-            var under = 0.0
-            for (layer, stroke) in zip(leadLayers, Self.strokes(freshness: 1)) {
-                layer.strokeColor = heat.withAlphaComponent((stroke.alpha - under) / (1 - under)).cgColor
-                under = stroke.alpha
-            }
+            tailLayer.colors = [0.9, 0].map { heat.withAlphaComponent($0).cgColor }
             if let reading = drawnReading,
                let (image, size) = pill(reading, ink: ink, surface: surface,
                                         appearance: appearance, scale: scale) {
@@ -185,82 +181,19 @@ final class LiveMarkerView: NSView {
         return context.makeImage().map { ($0, size) }
     }
 
-    /// What a stretch of trail is drawn with, by how long ago the fan was there: the wide
-    /// and faint strokes under the bright one are its soft edge.
-    private static func strokes(freshness: Double) -> [(width: CGFloat, alpha: Double)] {
-        [(3.4, 0.22), (1.6, 0.55), (0, 0.95)].map { (1 + 3.5 * freshness + $0, $1 * pow(freshness, 1.5)) }
-    }
-
-    private func drawTrail() {
-        let marks = trail.map { FanTrail.Mark(at: flipped($0.at), freshness: $0.freshness, joined: $0.joined) }
-        guard marks != drawnTrail else { return }
-        drawnTrail = marks
-        let box = marks.reduce(CGRect.null) { $0.union(CGRect(origin: $1.at, size: .zero)) }.insetBy(dx: -6, dy: -6).integral
-        withoutAnimation {
-            trailLayer.contents = picture(of: marks, in: box, scale: window?.backingScaleFactor ?? 2)
-            if !marks.isEmpty { trailLayer.frame = box }
-        }
-    }
-
-    /// Drawn in greys and then coloured through them: the trail crosses itself, and greys
-    /// can be told to keep the lighter, where strokes of a translucent colour would add up.
-    private func picture(of marks: [FanTrail.Mark], in box: CGRect, scale: CGFloat) -> CGImage? {
-        guard marks.contains(where: \.joined) else { return nil }
-        func context(_ space: CGColorSpace, _ alpha: CGImageAlphaInfo) -> CGContext? {
-            let context = CGContext(data: nil, width: Int(box.width * scale), height: Int(box.height * scale),
-                                    bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: alpha.rawValue)
-            context?.scaleBy(x: scale, y: scale)
-            context?.translateBy(x: -box.minX, y: -box.minY)
-            return context
-        }
-        guard let greys = context(CGColorSpaceCreateDeviceGray(), .none),
-              let coloured = context(CGColorSpace(name: CGColorSpace.sRGB)!, .premultipliedLast) else { return nil }
-        greys.setBlendMode(.lighten)
-        greys.setLineCap(.round)
-        var from = marks[0].at
-        for (index, mark) in marks.enumerated().dropFirst() {
-            guard mark.joined else { from = mark.at; continue }
-            // Halfway to the next point rather than to this one, which rounds the corners.
-            let next = index + 1 < marks.count && marks[index + 1].joined ? marks[index + 1].at : mark.at
-            let to = CGPoint(x: (mark.at.x + next.x) / 2, y: (mark.at.y + next.y) / 2)
-            for stroke in Self.strokes(freshness: mark.freshness) {
-                greys.setLineWidth(stroke.width)
-                greys.setStrokeColor(gray: stroke.alpha, alpha: 1)
-                greys.move(to: from)
-                greys.addQuadCurve(to: to, control: mark.at)
-                greys.strokePath()
-            }
-            from = to
-        }
-        guard let mask = greys.makeImage() else { return nil }
-        coloured.clip(to: box, mask: mask)
-        coloured.setFillColor(heat.cgColor)
-        coloured.fill(box)
-        return coloured.makeImage()
-    }
-
     // MARK: Moving
 
     private func place(animated: Bool, duration: CFTimeInterval = 0.8) {
         guard bounds.height > 0 else { return }
-        move(dotLayer, to: flipped(dotAt), animated: animated, duration: duration)
-        move(labelLayer, to: flipped(labelAt), animated: animated, duration: duration)
-        drawTrail()
-        lead(animated: animated, duration: duration)
-    }
-
-    /// The trail's own end follows the dot, on the dot's glide: a trail that reached the new
-    /// reading at once would run ahead of it.
-    private func lead(animated: Bool, duration: CFTimeInterval) {
-        let line = CGMutablePath()
-        // Where a trail begins there is no line yet, only the place the next one grows from.
-        line.move(to: flipped(trail.last?.at ?? dotAt))
-        line.addLine(to: flipped(dotAt))
-        for layer in leadLayers {
-            let from = layer.presentation()?.path ?? layer.path
-            withoutAnimation { layer.path = line }
-            glide(layer, "path", from: from, to: line, animated: animated && trail.last?.joined == true, duration: duration)
+        if let glide = move(dotLayer, to: flipped(dotAt), animated: animated, duration: duration) {
+            glides.append(glide)
+            while glides.count > 1, glides[1].start <= glide.start - Self.tailLag { glides.removeFirst() }
+            drawTail(for: glide.duration + Self.tailLag)
+        } else if !animated {
+            glides = []
+            tailLayer.removeAnimation(forKey: "tail")
         }
+        move(labelLayer, to: flipped(labelAt), animated: animated, duration: duration)
     }
 
     /// SwiftUI counts down the screen and layers count up it.
@@ -268,23 +201,70 @@ final class LiveMarkerView: NSView {
         CGPoint(x: point.x, y: bounds.height - point.y)
     }
 
-    private func move(_ layer: CALayer, to point: CGPoint, animated: Bool, duration: CFTimeInterval) {
+    /// The glide it set off on, if it did.
+    @discardableResult
+    private func move(_ layer: CALayer, to point: CGPoint, animated: Bool, duration: CFTimeInterval) -> Glide? {
+        // Told the same place again, as every redraw of the page does, it is on its way there.
+        if animated, layer.position == point { return nil }
         // From where it actually is, not from where the last one was aiming: a reading
         // that lands mid-glide carries on from here rather than jumping back.
         let from = layer.presentation()?.position ?? layer.position
         withoutAnimation { layer.position = point }
-        glide(layer, "position", from: from, to: point, animated: animated, duration: duration)
+        guard animated else { layer.removeAnimation(forKey: "move"); return nil }
+        let glide = CABasicAnimation(keyPath: "position")
+        glide.fromValue = from
+        glide.toValue = point
+        glide.duration = duration
+        glide.timingFunction = Glide.timing
+        layer.add(glide, forKey: "move")
+        return Glide(from: from, to: point, start: CACurrentMediaTime(), duration: duration)
     }
 
-    private func glide<Value: Equatable>(_ layer: CALayer, _ key: String, from: Value?, to: Value,
-                                         animated: Bool, duration: CFTimeInterval) {
-        guard animated, let from, from != to else { layer.removeAnimation(forKey: "move"); return }
-        let glide = CABasicAnimation(keyPath: key)
-        glide.fromValue = from
-        glide.toValue = to
-        glide.duration = duration
-        glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        layer.add(glide, forKey: "move")
+    /// One run of the dot.
+    struct Glide {
+        var from: CGPoint, to: CGPoint
+        var start: CFTimeInterval, duration: CFTimeInterval
+
+        /// Eased in and out by 3t² - 2t³, which is this curve exactly.
+        static let timing = CAMediaTimingFunction(controlPoints: 1 / 3, 0, 2 / 3, 1)
+
+        func place(at time: CFTimeInterval) -> CGPoint {
+            let t = min(max((time - start) / duration, 0), 1), way = t * t * (3 - 2 * t)
+            return CGPoint(x: from.x + (to.x - from.x) * way, y: from.y + (to.y - from.y) * way)
+        }
+    }
+
+    /// The tail ends where the dot was this long ago. So a leap draws it long, a crawl keeps it
+    /// under the dot, and it is gone this long after the dot has stopped.
+    static let tailLag: CFTimeInterval = 0.5
+
+    /// The way from the dot to its tail's end, every thirtieth of a second from the start of
+    /// the last of its glides until they meet.
+    static func tail(_ glides: [Glide]) -> [CGVector] {
+        guard let now = glides.last else { return [] }
+        return stride(from: 0, through: now.duration + tailLag, by: 1.0 / 30).map {
+            let time = now.start + $0, dot = now.place(at: time), then = time - tailLag
+            let end = (glides.last { $0.start <= then } ?? glides[0]).place(at: then)
+            return CGVector(dx: end.x - dot.x, dy: end.y - dot.y)
+        }
+    }
+
+    private static func stretch(_ way: CGVector) -> CATransform3D {
+        // Never quite nothing: a layer flattened to that has no direction to turn from.
+        CATransform3DScale(CATransform3DMakeRotation(atan2(way.dy, way.dx), 0, 0, 1),
+                           max(hypot(way.dx, way.dy), 0.1) / tailLength, 1, 1)
+    }
+
+    private func drawTail(for duration: CFTimeInterval) {
+        let ways = Self.tail(glides)
+        // Under the dot all the way: nothing to see, and nothing for the window server to draw.
+        guard ways.contains(where: { hypot($0.dx, $0.dy) > diameter / 2 }),
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else { tailLayer.removeAnimation(forKey: "tail"); return }
+        let run = CAKeyframeAnimation(keyPath: "transform")
+        run.values = ways.map { Self.stretch($0) }
+        run.duration = duration
+        tailLayer.add(run, forKey: "tail")
     }
 
     private func set(opacity: Float, on layer: CALayer, animated: Bool) {

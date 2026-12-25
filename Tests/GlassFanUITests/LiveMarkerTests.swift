@@ -1,0 +1,89 @@
+import AppKit
+import Testing
+@testable import GlassFanUI
+@testable import FanKit
+
+@Suite("The live dot and its tail")
+@MainActor struct LiveMarkerTests {
+    private typealias Glide = LiveMarkerView.Glide
+
+    private func glide(_ from: Double, _ to: Double, at start: Double = 0) -> Glide {
+        Glide(from: CGPoint(x: from, y: 0), to: CGPoint(x: to, y: 0), start: start, duration: 0.8)
+    }
+
+    private func lengths(_ glides: Glide...) -> [Double] {
+        LiveMarkerView.tail(glides).map { hypot($0.dx, $0.dy) }
+    }
+
+    @Test("A leap draws it long, and it is gone half a second after the dot has stopped")
+    func leap() {
+        let leap = glide(0, 300), tail = lengths(leap)
+        #expect(tail.first == 0 && tail.last! < 1)
+        #expect((150...250).contains(tail.max()!))
+        // It lies behind: the dot goes right, so it points left.
+        #expect(LiveMarkerView.tail([leap]).allSatisfy { $0.dx <= 0 })
+    }
+
+    @Test("A crawl of half a degree a reading keeps it under the dot")
+    func crawl() {
+        #expect(lengths(glide(0, 6), glide(6, 12, at: 1)).max()! < 5.5)
+    }
+
+    @Test("On a long climb it goes from one reading to the next without a break")
+    func climb() {
+        let first = lengths(glide(-60, 0, at: -1), glide(0, 60)), second = lengths(glide(0, 60), glide(60, 120, at: 1))
+        // The same instant, at the end of one reading and at the start of the next.
+        #expect(abs(first[30] - second[0]) < 0.01)
+        #expect(second[0] > 5.5)
+    }
+
+    @Test("Readings that come faster than it fades do not cut it short")
+    func hurried() {
+        // A leap, and then five readings a second that barely differ from it.
+        var glides = [glide(0, 300)]
+        for reading in 1...4 {
+            let start = Double(reading) / 5, before = LiveMarkerView.tail(glides)
+            glides.append(glide(glides.last!.place(at: start).x, 300 + Double(reading), at: start))
+            // The same instant again: a fifth of a second is six of its steps.
+            #expect(abs(LiveMarkerView.tail(glides)[0].dx - before[6].dx) < 0.01, "reading \(reading)")
+        }
+    }
+
+    @Test("Its label stays in the plot, off the dot, and does not hop by the right edge")
+    func label() {
+        let plot = CGRect(x: 0, y: 0, width: 600, height: 360)
+        for y in stride(from: 0.0, through: 360, by: 5) {
+            var last: CGPoint?
+            for x in stride(from: 0.0, through: 600, by: 5) {
+                let at = CurveEditor.label(by: CGPoint(x: x, y: y), in: plot)
+                let pill = CGRect(x: at.x - 43, y: at.y - 11, width: 86, height: 22)
+                #expect(plot.contains(pill) && !pill.contains(CGPoint(x: x, y: y)), "\(x), \(y)")
+                if let last { #expect(abs(at.y - last.y) <= 5) }
+                last = at
+            }
+        }
+    }
+
+    @Test("Told the same place again it neither sets off anew nor loses its tail")
+    func again() {
+        let view = LiveMarkerView()
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        func show(_ x: Double) { view.show(dot: CGPoint(x: x, y: 100), label: .zero, reading: "", dimmed: false, duration: 0.8) }
+        func tail() -> CAAnimation? { view.layer!.sublayers![0].sublayers!.last!.animation(forKey: "tail") }
+        view.layoutSubtreeIfNeeded()
+        show(20)
+        #expect(tail() == nil)
+        show(300)
+        let run = tail()
+        #expect((run == nil) == NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        show(300)
+        #expect(tail() === run)
+    }
+
+    @Test("The demo's dot stands on its curve", arguments: [1, 3])
+    func demo(curves: Int) {
+        let client = DaemonClient.demo(curves: curves)
+        let fan = client.snapshot!.fans[0]
+        #expect(client.config!.fans[0].curves[fan.drivingCurve!].curve.rpm(at: fan.drivingTemp!)!.rounded() == fan.actualRPM)
+    }
+}

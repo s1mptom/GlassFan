@@ -113,26 +113,8 @@ enum DemoFixture {
                 let fast = sin(t / 11 + Double(index) * 2) * (index < 2 ? 1.8 : 0.2)
                 temps[key] = bases[index] + slow + fast
             }
-            // A lull that has just ended, for the live dot's trail to come up from.
-            temps["TCMz"]! -= 9 * exp(-pow((t - 800) / 45, 2))
             return HistorySample(t: now - 900 + t, temps: temps,
                                  fanRPM: [fan?.update(temperatures: temps, emergencyTemp: 95) ?? 0, 1654 + sin(t / 70) * 60])
         }
-    }
-
-    /// The last three minutes of that as the first fan's trail, up to `snapshot`.
-    static func trails(_ history: [HistorySample], to snapshot: Snapshot) -> [Int: [FanTrail.Point]] {
-        guard !snapshot.fans.isEmpty else { return [:] }
-        var trails: [Int: [FanTrail.Point]] = [:]
-        var last: Snapshot?
-        for sample in history.suffix(180) {
-            var past = snapshot
-            past.time = sample.t
-            past.fans[0].drivingTemp = sample.temps["TCMz"]
-            past.fans[0].actualRPM = sample.fanRPM[0]
-            trails = FanTrail.extended(trails, from: last, to: past)
-            last = past
-        }
-        return FanTrail.extended(trails, from: last, to: snapshot)
     }
 }

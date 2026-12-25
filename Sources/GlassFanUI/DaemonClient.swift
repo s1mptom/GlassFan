@@ -23,7 +23,6 @@ final class DaemonClient {
     private struct Feed {
         var snapshot: Snapshot?
         var history: [HistorySample] = []
-        var trails: [Int: [FanTrail.Point]] = [:]
     }
     private var feed = Feed() { didSet { passOn() } }
     /// Built while nobody is looking, and handed over the moment somebody is.
@@ -48,13 +47,6 @@ final class DaemonClient {
 
     var snapshot: Snapshot? { feed.snapshot }
     var history: [HistorySample] { feed.history }
-
-    /// Where the fan has been lately, up to where it is now. Nothing until the newest
-    /// reading is on it: a fan just put on its curve is not where it left off.
-    func trail(of fan: Int) -> [FanTrail.Point] {
-        guard let trail = feed.trails[fan], trail.last?.t == feed.snapshot?.time else { return [] }
-        return trail
-    }
 
     /// What the menu bar's own label shows. It is on screen whatever the window is
     /// doing, so this is kept fresh even while the rest is held back - and it is a
@@ -169,8 +161,7 @@ final class DaemonClient {
         // about it just as a live snapshot would - otherwise a preview renders this
         // machine's layout over the fixture's keys.
         SensorCatalog.configure(snapshot.sensors, engines: snapshot.sensorEngines ?? [:])
-        let history = DemoFixture.history(before: snapshot, sleptAt: sleptAt)
-        return Feed(snapshot: snapshot, history: history, trails: DemoFixture.trails(history, to: snapshot))
+        return Feed(snapshot: snapshot, history: DemoFixture.history(before: snapshot, sleptAt: sleptAt))
     }
 
     private(set) var hasStarted = false
@@ -307,8 +298,7 @@ final class DaemonClient {
             if history.count > historyLimit {
                 history.removeFirst(history.count - historyLimit)
             }
-            let fresh = Feed(snapshot: snapshot, history: history,
-                             trails: FanTrail.extended(latest.trails, from: latest.snapshot, to: snapshot))
+            let fresh = Feed(snapshot: snapshot, history: history)
             if isWatched {
                 feed = fresh
                 held = nil
