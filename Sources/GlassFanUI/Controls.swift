@@ -228,6 +228,9 @@ struct SensorChip: View {
 struct GlassSearchField: View {
     let placeholder: String
     @Binding var text: String
+    @FocusState private var focused: Bool
+    @State private var lit: LitCaret?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 9) {
@@ -238,6 +241,13 @@ struct GlassSearchField: View {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
+                .focused($focused)
+                .onChange(of: focused) { lightCaret() }
+                .onChange(of: scheme) { lightCaret() }
+                // In a popover the field has the focus before its window has the keyboard.
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in lightCaret() }
+                // Selecting text takes the caret away, and what comes back is another one.
+                .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in lightCaret() }
 
             // Clearing a long query by holding backspace is a chore; the affordance
             // only appears once there is something to clear.
@@ -262,5 +272,52 @@ struct GlassSearchField: View {
                 .fill(Palette.ink.opacity(0.06))
                 .overlay(Capsule().strokeBorder(Palette.ink.opacity(0.11), lineWidth: 0.5))
         )
+    }
+
+    /// On dark glass only: the glow adds light, and on light glass it would be a white blot.
+    private func lightCaret() {
+        // A turn later: the field sets its editor up after the focus has changed.
+        DispatchQueue.main.async {
+            lit = focused && scheme == .dark ? (NSApp.keyWindow?.firstResponder as? NSTextView).flatMap(LitCaret.init) : nil
+        }
+    }
+}
+
+/// Keeps the caret of a text field lit as Spotlight's is: white, with a glow that is blue above
+/// and gold below. The system has that caret, but not for others: a field puts the plain one back
+/// with every letter, and cuts it to the line of text, which the glow is taller than.
+final class LitCaret: NSObject {
+    private static let mode = "showIntelligenceMode"
+    static let isAvailable = [mode, "setShowIntelligenceMode:"].allSatisfy { NSTextView.instancesRespond(to: NSSelectorFromString($0)) }
+
+    private let editor: NSTextView
+    private var crop: NSKeyValueObservation?
+    private var relighting = false
+
+    init?(_ editor: NSTextView) {
+        guard Self.isAvailable else { return nil }
+        self.editor = editor
+        super.init()
+        editor.addObserver(self, forKeyPath: Self.mode, options: .initial, context: nil)
+        crop = Self.caret(in: editor.superview?.superview)?.superview?.layer?.observe(\.mask, options: .initial) { layer, _ in
+            if layer.mask != nil { layer.mask = nil }
+        }
+    }
+
+    deinit {
+        editor.removeObserver(self, forKeyPath: Self.mode)
+        editor.setValue(false, forKey: Self.mode)
+    }
+
+    override func observeValue(forKeyPath _: String?, of _: Any?, change _: [NSKeyValueChangeKey: Any]?, context _: UnsafeMutableRawPointer?) {
+        // Once: a text view with no caret at the moment tells of the change and stays as it was.
+        guard !relighting, editor.value(forKey: Self.mode) as? Bool == false else { return }
+        relighting = true
+        editor.setValue(true, forKey: Self.mode)
+        relighting = false
+    }
+
+    private static func caret(in view: NSView?) -> NSView? {
+        view is NSTextInsertionIndicator ? view : view?.subviews.lazy.compactMap(caret).first
     }
 }
