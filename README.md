@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" width="880" alt="GlassFan overview: both fans, headline temperatures and a live chart">
+  <img src="docs/screenshots/overview.jpg" width="880" alt="GlassFan overview: both fans, headline temperatures and a live chart">
 </p>
 
 GlassFan drives your MacBook's fans from temperature curves you draw, shows every
@@ -85,20 +85,28 @@ actual work.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/fans.png" alt="Fans screen: three curves and the sensors behind each"></td>
-    <td><img src="docs/screenshots/sensors.png" alt="Sensors screen"></td>
+    <td><img src="docs/screenshots/fans.jpg" alt="Fans screen: three curves and the sensors behind each"></td>
+    <td><img src="docs/screenshots/sensors.jpg" alt="Sensors screen"></td>
   </tr>
   <tr>
     <td align="center"><sub>Fans — modes, three curves, the sensors behind each</sub></td>
     <td align="center"><sub>Sensors — named, grouped, sortable</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/settings.png" alt="Settings screen"></td>
-    <td><img src="docs/screenshots/curve.png" alt="Setting a curve point, with the fan's other curves behind it"></td>
+    <td><img src="docs/screenshots/settings.jpg" alt="Settings screen"></td>
+    <td><img src="docs/screenshots/curve.jpg" alt="Setting a curve point, with the fan's other curves behind it"></td>
   </tr>
   <tr>
     <td align="center"><sub>Settings — safety, glass, the daemon</sub></td>
     <td align="center"><sub>Setting a point, the other curves behind it</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/fixed.jpg" alt="Fixed speed: a ring round the fan with a knob at 2000 rpm"></td>
+    <td><img src="docs/screenshots/day.jpg" alt="The overview on light glass"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A fixed speed, set on a ring round the fan</sub></td>
+    <td align="center"><sub>Day, one of the four kinds of glass</sub></td>
   </tr>
 </table>
 
