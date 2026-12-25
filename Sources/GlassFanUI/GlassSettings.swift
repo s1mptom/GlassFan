@@ -1,7 +1,7 @@
 import SwiftUI
 import FanKit
 
-/// The glass card of the settings: four ready-made kinds, and the two dials behind them.
+/// The glass card of the settings: ready-made kinds, and the two dials behind them.
 ///
 /// A view of its own, so a dial under the finger evaluates this card and not the page's
 /// system switches with it.
@@ -9,7 +9,7 @@ struct GlassSettings: View {
     @Bindable private var window = WindowState.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var inForce: GlassKind? { .inForce(frost: window.frost, tint: window.tint) }
+    private var inForce: GlassKind? { .inForce(frost: window.frost, tint: window.tint, lens: window.lens) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -29,7 +29,7 @@ struct GlassSettings: View {
         SectionCaption(text: L10n.t("Точная настройка", "Fine-tuning"))
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
-                // Only offered once the dials are off all four: a reset that is always
+                // Only offered once the dials are off all of them: a reset that is always
                 // there invites a press that does nothing.
                 if inForce == nil {
                     Button(L10n.t("Сбросить", "Reset")) { GlassStyle.defaultKind.putInForce() }
@@ -69,6 +69,7 @@ private extension GlassKind {
         withAnimation(.easeOut(duration: 0.25)) {
             WindowState.shared.frost = frost
             WindowState.shared.tint = tint
+            WindowState.shared.lens = lens
         }
     }
 }
@@ -111,7 +112,7 @@ private struct GlassSample: View {
     var body: some View {
         ZStack {
             Canvas { context, size in
-                context.addFilter(.blur(radius: kind.frost * 10))
+                context.addFilter(.blur(radius: kind.lens ? 1 : kind.frost * 10))
                 // Past the edges, or the blur would draw in the emptiness beyond them.
                 let sky = CGRect(origin: .zero, size: size).insetBy(dx: -30, dy: -30)
                 context.fill(Path(sky), with: .linearGradient(

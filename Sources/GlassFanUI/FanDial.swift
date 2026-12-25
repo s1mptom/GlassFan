@@ -237,11 +237,14 @@ struct FanDial: View {
         }
     }
 
-    /// Flat, with a hairline round it, whether there is a number on it or not.
+    /// A flat pane of frosted glass, whether there is a number on it or not. The blades going by
+    /// under it are in their own picture, blurred already.
     private var middle: some View {
         let dark = scheme == .dark, side = size * 2 * GlassBlades.hub(value: showsValue)
-        return Circle().fill(tint.middle(dark: dark, value: showsValue))
-            .overlay(Circle().strokeBorder(.white.opacity(dark ? 0.16 : 0.6), lineWidth: max(size * 0.006, 0.6)))
+        return Circle().fill(tint.middle(dark: dark, value: showsValue).opacity(0.55))
+            .overlay(Circle().strokeBorder(
+                LinearGradient(colors: [.white.opacity(dark ? 0.42 : 1), .white.opacity(dark ? 0.12 : 0.5)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: max(size * 0.006, 0.6)))
             .frame(width: side, height: side)
     }
 

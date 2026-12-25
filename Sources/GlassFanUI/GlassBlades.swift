@@ -46,8 +46,8 @@ struct GlassBlades: Hashable, Sendable {
         return kept
     }()
 
-    /// Milliseconds on a small dial, and forty of them on the speed ring at its largest: not for
-    /// the main thread.
+    /// Milliseconds on a small dial, and a hundred of them on the speed ring at its largest: not
+    /// for the main thread.
     func picture() -> CGImage? {
         let key = "\(self)" as NSString
         if let kept = Self.kept.object(forKey: key) { return kept }
@@ -59,20 +59,23 @@ struct GlassBlades: Hashable, Sendable {
     private func draw() -> CGImage? {
         guard pixels > 0 else { return nil }
         let n = pixels, pixel = 1 / Double(n), pitch = 2 * Double.pi / Double(Self.count)
-        let inner = hub * 0.85, outer = tip + 2 * pixel
+        let outer = tip + 2 * pixel
         // One blade's share of the circle, unrolled: a row for each radius, a column for each angle.
-        let rows = Int((outer - inner) / pixel * 1.5) + 2, columns = Int(tip * pitch / pixel * 1.5) + 2
+        let rows = Int(outer / pixel * 1.5) + 2, columns = Int(tip * pitch / pixel * 1.5) + 2
         var sheet = [SIMD4<Double>](repeating: .zero, count: rows * columns)
         let colours = tint.colours(dark: dark)
         for row in 0..<rows {
-            let r = inner + (outer - inner) * Double(row) / Double(rows - 1)
+            let r = outer * Double(row) / Double(rows - 1)
             var body = [SIMD4<Double>](), light = [Double]()
+            // Glass bends at its rim: what shows there is what lies outside it.
+            let under = max(hub - r, 0), seen = under > 0 ? min(hub + under * 0.5, tip * 0.93) : r
             for column in 0..<columns {
-                let glass = glass(r, pitch * Double(column) / Double(columns), colours, pitch, pixel)
+                let glass = glass(seen, pitch * Double(column) / Double(columns), colours, pitch, pixel)
                 body.append(glass.body)
                 light.append(glass.light)
             }
             if level > 0 { drag(&body, &light) }
+            if under > 0 { frost(&body, &light, by: (0.004 + under * 0.35) / max(r, 0.01)) }
             for column in 0..<columns {
                 // Fading, the light takes the colour of the glass.
                 let l = min(light[column], 1)
@@ -85,10 +88,10 @@ struct GlassBlades: Hashable, Sendable {
             for x in 0..<n {
                 let dx = (Double(x) + 0.5) * pixel - 0.5, dy = (Double(y) + 0.5) * pixel - 0.5
                 let r = (dx * dx + dy * dy).squareRoot()
-                guard r > inner, r < outer else { continue }
+                guard r < outer else { continue }
                 var angle = atan2(dx, -dy).truncatingRemainder(dividingBy: pitch)
                 if angle < 0 { angle += pitch }
-                let down = (r - inner) / (outer - inner) * Double(rows - 1), along = angle / pitch * Double(columns)
+                let down = r / outer * Double(rows - 1), along = angle / pitch * Double(columns)
                 let row = min(Int(down), rows - 2), left = Int(along) % columns, right = (left + 1) % columns
                 let v = down - Double(row), h = along - along.rounded(.down)
                 let top = sheet[row * columns + left] * (1 - h) + sheet[row * columns + right] * h
@@ -162,6 +165,29 @@ struct GlassBlades: Hashable, Sendable {
                 guard pass == 3 else { continue }
                 body[column] = (body[column] * (1 - mix) + glass * mix) * (1 - (dark ? 0.4 : 0.15) * level)
                 light[column] += (soft - light[column]) * glare
+            }
+        }
+    }
+
+    /// Smears a ring evenly both ways, by an angle: what is under frosted glass.
+    private func frost(_ body: inout [SIMD4<Double>], _ light: inout [Double], by angle: Double) {
+        let n = body.count, keep = exp(-2 * .pi / Double(Self.count) / Double(n) / angle)
+        var glass = SIMD4<Double>.zero, glow = 0.0
+        for way in [Array(0..<n), Array((0..<n).reversed())] {
+            // Each way starts from the ring's mean, near what it would settle at.
+            glass = body.reduce(.zero, +) / Double(n)
+            glow = light.reduce(0, +) / Double(n)
+            for _ in 0..<2 {
+                for i in way {
+                    glass = body[i] * (1 - keep) + glass * keep
+                    glow = light[i] * (1 - keep) + glow * keep
+                }
+            }
+            for i in way {
+                glass = body[i] * (1 - keep) + glass * keep
+                glow = light[i] * (1 - keep) + glow * keep
+                body[i] = glass
+                light[i] = glow
             }
         }
     }

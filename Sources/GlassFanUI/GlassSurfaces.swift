@@ -2,16 +2,21 @@ import SwiftUI
 import AppKit
 import FanKit
 
-/// Ready-made glass: a setting of both dials under one name. Chosen by eye over light and
+/// Ready-made glass: both dials, and what lies under the veils, under one name. Chosen by eye over light and
 /// dark wallpapers, to be told apart at a glance. The main text reads over any of them;
 /// coloured words and captions grow faint on Clear and Frosted over a white window.
 enum GlassKind: CaseIterable {
-    case clear, frosted, night, day
+    case clear, frosted, black, night, day
+
+    /// Over the system's glass, which bends what is behind the window's edges and has a blur
+    /// of its own.
+    var lens: Bool { self == .black }
 
     var frost: Double {
         switch self {
         case .clear:   return 0.08
         case .frosted: return 0.9
+        case .black:   return 0
         case .night:   return 0.34
         case .day:     return 0.6
         }
@@ -21,6 +26,7 @@ enum GlassKind: CaseIterable {
         switch self {
         case .clear:   return -0.65
         case .frosted: return -0.4
+        case .black:   return -0.83
         case .night:   return -0.92
         case .day:     return 0.9
         }
@@ -30,23 +36,25 @@ enum GlassKind: CaseIterable {
         switch self {
         case .clear:   return L10n.t("Чистое", "Clear")
         case .frosted: return L10n.t("Матовое", "Frosted")
+        case .black:   return L10n.t("Чёрное", "Black")
         case .night:   return L10n.t("Ночь", "Night")
         case .day:     return L10n.t("День", "Day")
         }
     }
 
     /// The kind the dials stand at, to the percent they show; none once one has been moved.
-    static func inForce(frost: Double, tint: Double) -> GlassKind? {
-        allCases.first { abs($0.frost - frost) < 0.005 && abs($0.tint - tint) < 0.005 }
+    static func inForce(frost: Double, tint: Double, lens: Bool) -> GlassKind? {
+        allCases.first { abs($0.frost - frost) < 0.005 && abs($0.tint - tint) < 0.005 && $0.lens == lens }
     }
 }
 
 /// The look of the glass, as two dials: how much the surfaces frost over, and whether they
 /// lean light or dark. Both are taste, and taste depends on the wallpaper behind the window,
-/// so the ready-made kinds only set the dials.
+/// so the ready-made kinds are only starting points for the dials.
 enum GlassStyle {
     static let frostKey = "glassFrost"
     static let tintKey = "glassTint"
+    static let lensKey = "glassLens"
 
     /// Out of the box the glass follows the system's appearance: a Mac in Dark Mode gets
     /// night, one in Light Mode gets day. Only a default - the moment a dial is touched
@@ -238,22 +246,176 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-/// Window backing: blur underneath, a veil on top whose density and lightness are the
-/// user's two dials.
+/// Window backing: the window's blur underneath, or the system's own glass, which bends what is
+/// behind the edges; over either a veil whose density and lightness are the user's two dials.
 struct GlassBackground: View {
     private var window: WindowState { .shared }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let lens = window.lens && !reduceTransparency
         ZStack {
-            // With a real radius on the window there is nothing for a material
-            // to add but its own tint, so it is left out; the veils sit straight
-            // on the blurred desktop.
-            if !WindowBlur.isAvailable {
-                VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
+            // Swapped at once, with the window's own blur, which knows no fade either. Two half-clear
+            // backings fading past each other let more light through than either does alone.
+            Group {
+                if lens, LensGlassView.isAvailable {
+                    LensBackdrop(frost: window.frost)
+                } else if lens {
+                    // The system's plain glass stands in. It blurs a window-size pane so much that
+                    // nothing is left of the bend at the edges.
+                    Color.clear.glassEffect(.regular, in: ConcentricRectangle())
+                } else if !WindowBlur.isAvailable {
+                    // With a real radius on the window there is nothing for a material
+                    // to add but its own tint, so it is left out; the veils sit straight
+                    // on the blurred desktop.
+                    VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
+                }
             }
+            .transition(.identity)
             GlassVeils(frost: window.frost, tint: window.tint)
+            if lens, LensGlassView.isAvailable { LensRim() }
         }
         .ignoresSafeArea()
+    }
+}
+
+/// The glass of macOS 27's widgets, for the whole window.
+private struct LensBackdrop: NSViewRepresentable {
+    let frost: Double
+
+    func makeNSView(context: Context) -> LensGlassView { LensGlassView(LensGlassView.backdrop()) }
+
+    func updateNSView(_ view: LensGlassView, context: Context) {
+        CATransaction.begin()
+        // The dial is followed at once; only a kind that was pressed fades.
+        CATransaction.setDisableActions(context.transaction.animation == nil)
+        view.set(frost: frost)
+        CATransaction.commit()
+    }
+}
+
+/// The light along the rim, which the veils would dim.
+private struct LensRim: NSViewRepresentable {
+    func makeNSView(context: Context) -> LensGlassView { LensGlassView(LensGlassView.rim()) }
+
+    func updateNSView(_: LensGlassView, context: Context) {}
+}
+
+/// The system's glass put together from its own layers: what is behind the window, bent by the
+/// same filter as in every `glassEffect`, but hardly blurred, and light along the rim. None of
+/// the classes is public, so all of them are looked up at runtime, and each value is only set
+/// where there is a place for it. The numbers are measured on a widget, over black, over white
+/// and over bands moved by three points at a time.
+final class LensGlassView: NSView {
+    private static let filterName = "glassBackground"
+    private let content: CALayer
+
+    static let isAvailable: Bool = {
+        let types = (NSClassFromString("CAFilter") as? NSObject.Type)?
+            .perform(NSSelectorFromString("filterTypes"))?.takeUnretainedValue() as? [String]
+        return types?.contains(filterName) == true
+            && ["CABackdropLayer", "CASDFLayer", "CASDFElementLayer"].allSatisfy { NSClassFromString($0) is CALayer.Type }
+            && ["CASDFOutputEffect", "CASDFKeyFillHighlightEffect"].allSatisfy { NSClassFromString($0) is NSObject.Type }
+            // Without these two the window would fill with the bare field of distances.
+            && NSClassFromString("CASDFLayer")?.instancesRespond(to: NSSelectorFromString("setEffect:")) == true
+            && (filter() as? NSObject)?.value(forKey: "inputSourceSublayerName") as? String == "outline"
+    }()
+
+    init(_ content: CALayer) {
+        self.content = content
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(content)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not in a nib") }
+
+    static func backdrop() -> CALayer {
+        let backdrop = layer("CABackdropLayer"), outline = shape(lit: "CASDFOutputEffect", ["minimum": -10000.0, "maximum": 1.5])
+        outline.name = "outline"
+        backdrop.addSublayer(outline)
+        set(["windowServerAware": true, "scale": 0.5], on: backdrop)
+        backdrop.filters = [filter()]
+        return backdrop
+    }
+
+    static func rim() -> CALayer {
+        shape(lit: "CASDFKeyFillHighlightEffect", [
+            "keyColor": NSColor.white.withAlphaComponent(0.22).cgColor, "fillColor": NSColor.white.withAlphaComponent(0.22).cgColor,
+            // From above and from below, and a faint glow a few points in from either.
+            "keyAngle": 0.0, "fillAngle": Double.pi, "keySpread": Double.pi / 2, "fillSpread": Double.pi / 2,
+            "keyHeight": 1.0, "fillHeight": 1.0, "keyAmount": 0.22, "fillAmount": 0.22,
+            "diffuseHeightScale": 8.0, "diffuseAmountScale": 0.15, "diffuseSpreadScale": 0.65, "curvature": 0.75
+        ])
+    }
+
+    func set(frost: Double) {
+        content.setValue(Self.blur(frost), forKeyPath: "filters.\(Self.filterName).inputBlurRadius")
+    }
+
+    /// A widget has the first point of it; the dial goes on to about what plain glass has, twice over.
+    static func blur(_ frost: Double) -> Double { 1 + 11 * min(max(frost, 0), 1) }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fit(content, corner: windowCorner)
+        CATransaction.commit()
+    }
+
+    private func fit(_ layer: CALayer, corner: CGFloat) {
+        layer.frame = bounds
+        // Not the backdrop's own: cut by that, it would hardly blur at all.
+        if layer.filters == nil { layer.cornerRadius = corner }
+        layer.sublayers?.forEach { fit($0, corner: corner) }
+    }
+
+    /// The bend follows the outline, and so has to know the window's corners.
+    private var windowCorner: CGFloat {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return 0 }
+        let frame = window.contentView?.superview, key = "_cornerRadius"
+        return frame?.responds(to: NSSelectorFromString(key)) == true ? frame?.value(forKey: key) as? CGFloat ?? 16 : 16
+    }
+
+    private static func layer(_ name: String) -> CALayer { (NSClassFromString(name) as? CALayer.Type ?? CALayer.self).init() }
+
+    /// The window's outline as a field of distances, which one effect or another makes into light.
+    private static func shape(lit name: String, _ values: [String: Any]) -> CALayer {
+        let whole = layer("CASDFLayer"), element = layer("CASDFElementLayer")
+        if let effect = (NSClassFromString(name) as? NSObject.Type)?.init() {
+            set(values, on: effect)
+            set(["effect": effect], on: whole)
+        }
+        element.cornerCurve = .continuous
+        whole.addSublayer(element)
+        return whole
+    }
+
+    private static func filter() -> Any {
+        guard let made = (NSClassFromString("CAFilter") as? NSObject.Type)?
+            .perform(NSSelectorFromString("filterWithType:"), with: filterName)?.takeUnretainedValue() as? NSObject else { return NSNull() }
+        made.setValue(filterName, forKey: "name")
+        let inputs = Set(made.perform(NSSelectorFromString("inputKeys"))?.takeUnretainedValue() as? [String] ?? [])
+        let values: [String: Any] = [
+            "inputSourceSublayerName": "outline",
+            "inputInnerRefractionAmount": -60.0, "inputInnerRefractionHeight": 20.0,
+            "inputRefractionDistance0": -1.0, "inputRefractionDistance1": 0.0, "inputRefractionOpacity": 0.0,
+            "inputBlurRadius": blur(0),
+            "inputBlurOpacity0": 1.0, "inputBlurOpacity1": 1.0, "inputBlurOpacity2": 1.0, "inputBlurOpacity3": 1.0,
+            "inputFaceOpacity": 1.0, "inputFaceColorMatrixWhite": 1.0, "inputFaceColorMatrixBlack": 0.0,
+            "inputFaceColorMatrixSaturation": 1.25, "inputFaceColorMatrixMaxLuma": 1.0, "inputFaceColorMatrixMaxLumaSDR": 1.0,
+            "inputBleedOpacity": 0.0, "inputShadowOpacity": 0.0, "inputRingShadowOpacity": 0.0,
+            "inputKeyFillHighlightAmount": 0.0, "inputBlurFillDarkenOpacity": 0.0
+        ]
+        for (key, value) in values where inputs.contains(key) { made.setValue(value, forKey: key) }
+        return made
+    }
+
+    private static func set(_ values: [String: Any], on object: NSObject) {
+        for (key, value) in values where object.responds(to: NSSelectorFromString("set" + key.prefix(1).uppercased() + key.dropFirst() + ":")) {
+            object.setValue(value, forKey: key)
+        }
     }
 }
 

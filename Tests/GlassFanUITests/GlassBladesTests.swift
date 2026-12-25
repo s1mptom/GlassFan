@@ -38,6 +38,25 @@ struct GlassBladesTests {
         #expect(fastGap > slowGap * 1.5)
     }
 
+    /// The middle is frosted glass and lets the blades through, blurred; the speed is read off
+    /// it, so round the number nothing may flicker by.
+    @Test("Under the middle the blades show by its rim and run together towards the centre", arguments: [0.0, 1])
+    func underTheMiddle(level: Double) throws {
+        let blades = GlassBlades(pixels: 432, tint: .own, dark: true, level: level, value: true)
+        let bytes = try #require(blades.picture()?.dataProvider?.data as Data?)
+        func spread(at share: Double) -> Int {
+            let r: Double = blades.hub * share * 432
+            let ring: [Int] = (0..<360).map { step in
+                let angle: Double = Double(step) * .pi / 180
+                let x = Int(216 + r * sin(angle)), y = Int(216 - r * cos(angle))
+                return Int(bytes[(y * 432 + x) * 4 + 1])
+            }
+            return ring.max()! - ring.min()!
+        }
+        #expect(spread(at: 0.95) > 12)
+        #expect(spread(at: 0.4) <= 8)
+    }
+
     @Test("A fan going back and forth over the edge of a speed step has its blades drawn once for each side")
     func kept() throws {
         let slow = GlassBlades(pixels: 64, tint: .own, dark: true, level: 0.3, value: false)

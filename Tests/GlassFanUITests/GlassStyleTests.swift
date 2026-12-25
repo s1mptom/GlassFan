@@ -99,9 +99,9 @@ struct GlassStyleTests {
     @Test("the dials stand at a ready-made kind until one of them is moved")
     func readyMadeKinds() {
         for kind in GlassKind.allCases {
-            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint) == kind)
-            #expect(GlassKind.inForce(frost: kind.frost + 0.01, tint: kind.tint) == nil)
-            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint + 0.01) == nil)
+            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint, lens: kind.lens) == kind)
+            #expect(GlassKind.inForce(frost: kind.frost + 0.01, tint: kind.tint, lens: kind.lens) == nil)
+            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint + 0.01, lens: kind.lens) == nil)
         }
     }
 

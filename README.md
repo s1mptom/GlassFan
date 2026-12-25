@@ -71,12 +71,13 @@ actual work.
   away. With the window closed the Dock icon can go too, and GlassFan can open at login as
   the menu bar item alone (Settings › The app).
 - **Liquid Glass throughout** — the screens are one grid of cards, the tabs sit in the
-  window's own toolbar row, and each fan turns blades of tinted glass round a flat middle
-  with its speed on it. The window's glass comes in four kinds — clear, frosted, night and day —
-  with frost and tone to fine-tune it, and the selection is a drop of glass you can pick
-  up. In the segmented controls it is the system's own on macOS 27; in the curve list,
-  under a curve point being dragged, and on macOS 26 it is GlassFan's, made to the same
-  recipe (below).
+  window's own toolbar row, and each fan turns blades of tinted glass round a flat,
+  frosted middle with its speed on it. The window's glass comes in five kinds — clear, frosted,
+  black, night and day — with frost and tone to fine-tune it. Black is made as the glass of
+  macOS 27's widgets is: it hardly blurs what lies behind the window, and bends it at the edges.
+  The selection is a drop of glass you can pick up. In the segmented controls it is the system's
+  own on macOS 27; in the curve list, under a curve point being dragged,
+  and on macOS 26 it is GlassFan's, made to the same recipe (below).
 - **Safe by construction** — the app holds no privileges; if it *crashes* the fans stay
   managed, and if the daemon stops they go back to the system. Quitting GlassFan on
   purpose hands the fans back to the system and leaves your settings alone — they apply
@@ -107,7 +108,7 @@ actual work.
   </tr>
   <tr>
     <td align="center"><sub>A fixed speed, set on a ring round the fan</sub></td>
-    <td align="center"><sub>Day, one of the four kinds of glass</sub></td>
+    <td align="center"><sub>Day, one of the five kinds of glass</sub></td>
   </tr>
 </table>
 
