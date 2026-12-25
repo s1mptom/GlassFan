@@ -352,6 +352,7 @@ struct FansView: View {
                         limits: fan.limits,
                         currentTemp: fan.drivingTemp,
                         currentRPM: fan.actualRPM,
+                        trail: client.trail(of: fan.index),
                         learnedFloor: fan.learnedFloor
                     )
                 }

@@ -68,17 +68,21 @@ enum DemoFixture {
                 : [CurveRule(sensorKeys: ["TCMz", "Th02"], curve: .starter(maxRPM: limits0.maxRPM))]
         }
         config.trackedSensors = ["TCMz", "Tg05", "Th02", "Ts0P"]
+        let driving = curves > 1 ? 1 : 0
+        // What the driving curve asks for, or the live dot hangs in the air beside it.
+        let rpm = alarming || fanless ? limits0.maxRPM
+            : config.fans[0].curves[driving].curve.rpm(at: 78.5)!.rounded()
 
         return Snapshot(
             time: Date().timeIntervalSince1970,
             sensors: temperatures.map { SensorReading(key: $0.0, value: $0.1) },
             fans: fanless ? [] : [
                 FanReading(index: 0,
-                           actualRPM: alarming ? 5348 : 2600,
-                           targetRPM: alarming ? 5348 : 2600,
+                           actualRPM: rpm,
+                           targetRPM: rpm,
                            limits: limits0,
                            mode: .curve, forced: true, drivingTemp: alarming ? 97 : 78.5,
-                           emergency: alarming, drivingCurve: curves > 1 ? 1 : 0),
+                           emergency: alarming, drivingCurve: driving),
                 FanReading(index: 1, actualRPM: 1654, targetRPM: 1654, limits: limits1,
                            mode: alarming ? .fixed : .auto, forced: false, drivingTemp: nil,
                            emergency: false,
@@ -89,13 +93,15 @@ enum DemoFixture {
         )
     }
 
-    /// Fifteen minutes of plausible wander, so the chart has the same shape every run.
+    /// Fifteen minutes of plausible wander, so the chart has the same shape every run, and
+    /// the first fan following its curves through it as the daemon would have it do.
     /// `sleptAt`: seconds into the fifteen minutes where the Mac went to sleep for
     /// three minutes, so a preview can show the line breaking across it.
-    static func history(sleptAt: Int? = nil) -> [HistorySample] {
+    static func history(before snapshot: Snapshot, sleptAt: Int? = nil) -> [HistorySample] {
         let now = Date().timeIntervalSince1970
         let keys = ["TCMz", "Tg05", "Th02", "Ts0P"]
         let bases: [Double] = [76, 58, 55, 33]
+        var fan = snapshot.config.fans.first.map { FanController(settings: $0, limits: limits0) }
         return (0..<900).filter { step in
             guard let sleptAt else { return true }
             return !(sleptAt..<(sleptAt + 180)).contains(step)
@@ -107,8 +113,26 @@ enum DemoFixture {
                 let fast = sin(t / 11 + Double(index) * 2) * (index < 2 ? 1.8 : 0.2)
                 temps[key] = bases[index] + slow + fast
             }
+            // A lull that has just ended, for the live dot's trail to come up from.
+            temps["TCMz"]! -= 9 * exp(-pow((t - 800) / 45, 2))
             return HistorySample(t: now - 900 + t, temps: temps,
-                                 fanRPM: [2600 + sin(t / 90) * 120, 1654 + sin(t / 70) * 60])
+                                 fanRPM: [fan?.update(temperatures: temps, emergencyTemp: 95) ?? 0, 1654 + sin(t / 70) * 60])
         }
+    }
+
+    /// The last three minutes of that as the first fan's trail, up to `snapshot`.
+    static func trails(_ history: [HistorySample], to snapshot: Snapshot) -> [Int: [FanTrail.Point]] {
+        guard !snapshot.fans.isEmpty else { return [:] }
+        var trails: [Int: [FanTrail.Point]] = [:]
+        var last: Snapshot?
+        for sample in history.suffix(180) {
+            var past = snapshot
+            past.time = sample.t
+            past.fans[0].drivingTemp = sample.temps["TCMz"]
+            past.fans[0].actualRPM = sample.fanRPM[0]
+            trails = FanTrail.extended(trails, from: last, to: past)
+            last = past
+        }
+        return FanTrail.extended(trails, from: last, to: snapshot)
     }
 }

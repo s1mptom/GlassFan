@@ -19,6 +19,8 @@ struct CurveEditor: View {
     let limits: FanLimits
     let currentTemp: Double?
     let currentRPM: Double?
+    /// The way to there over the last three minutes, on the driving curve's temperature.
+    var trail: [FanTrail.Point] = []
     /// The slowest this fan has been watched actually turning, where that is known.
     /// Drawn instead of the SMC's advertised minimum, because it is the one a curve
     /// drawn below is really going to meet.
@@ -33,8 +35,9 @@ struct CurveEditor: View {
         heldAxis ?? CurveAxis(showing: curves.flatMap { $0.curve.points.map(\.temperature) } + readings)
     }
     private var tempRange: ClosedRange<Double> { axis.range }
-    /// The coldest and hottest the curves' sensors have stood while this has been open. They
-    /// widen the axis and never narrow it back, or a processor at work would have it hopping.
+    /// The coldest and hottest the curves' sensors have stood while this has been open, and
+    /// on the trail before that. They widen the axis and never narrow it back, or a processor
+    /// at work would have it hopping.
     @State private var readings: [Double] = []
 
     /// The edited curve. Read and written through `curves`, so everything that shaped
@@ -90,7 +93,7 @@ struct CurveEditor: View {
                 readout(in: plot)
             }
             .onChange(of: curveTemps, initial: true) {
-                let seen = readings + curveTemps.compactMap { $0 }
+                let seen = readings + curveTemps.compactMap { $0 } + trail.map(\.temperature)
                 let extremes = [seen.min(), seen.max()].compactMap { $0 }
                 if extremes != readings { readings = extremes }
             }
@@ -109,6 +112,12 @@ struct CurveEditor: View {
             (point.temperature - tempRange.lowerBound) / (tempRange.upperBound - tempRange.lowerBound)
         let y = plot.maxY - plot.height * point.rpm / max(limits.maxRPM, 1)
         return CGPoint(x: x, y: y)
+    }
+
+    /// The same, held inside the plot.
+    private func kept(_ point: CurvePoint, in plot: CGRect) -> CGPoint {
+        let raw = position(point, in: plot)
+        return CGPoint(x: min(max(raw.x, plot.minX), plot.maxX), y: min(max(raw.y, plot.minY), plot.maxY))
     }
 
     private func point(from location: CGPoint, in plot: CGRect) -> CurvePoint {
@@ -352,8 +361,7 @@ struct CurveEditor: View {
                 guard curveTemps.indices.contains(index), let temp = curveTemps[index],
                       let rpm = curves[index].curve.rpm(at: temp) else { continue }
                 let role = CurveRole.of(index, editing: editing, driving: driving)
-                let raw = position(CurvePoint(temperature: temp, rpm: rpm), in: plot)
-                let at = CGPoint(x: min(max(raw.x, plot.minX), plot.maxX), y: min(max(raw.y, plot.minY), plot.maxY))
+                let at = kept(CurvePoint(temperature: temp, rpm: rpm), in: plot)
                 // Solid, as the live marker is: a ring here reads as a handle to drag.
                 let halo = Path(ellipseIn: CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12))
                 let dot = Path(ellipseIn: CGRect(x: at.x - 3.5, y: at.y - 3.5, width: 7, height: 7))
@@ -379,15 +387,16 @@ struct CurveEditor: View {
                 // floor - and the marker flew off the bottom of the editor. It
                 // sits on the floor line instead, and the label says what the
                 // fan is really doing.
-                let raw = position(CurvePoint(temperature: currentTemp, rpm: currentRPM), in: plot)
-                let marker = CGPoint(x: min(max(raw.x, plot.minX), plot.maxX),
-                                     y: min(max(raw.y, plot.minY), plot.maxY))
+                let marker = kept(CurvePoint(temperature: currentTemp, rpm: currentRPM), in: plot)
                 let nearFloor = marker.y > plot.maxY - 22
                 let readoutAt = CGPoint(x: min(marker.x + 52, plot.maxX - 46),
                                         y: nearFloor ? marker.y - 20
                                                      : min(max(marker.y, plot.minY + 12), plot.maxY - 12))
                 let reading = String(format: "%.0f° · %.0f", currentTemp, currentRPM)
                 LiveMarker(dot: marker, label: readoutAt, reading: reading,
+                           trail: FanTrail.marks(trail) {
+                               kept(CurvePoint(temperature: $0.temperature, rpm: $0.rpm), in: plot)
+                           },
                            dimmed: inspected != nil)
             }
         }
