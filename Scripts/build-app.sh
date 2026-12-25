@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="$ROOT/GlassFan.app"
+# In a hidden folder, or Spotlight offers it beside the installed one.
+APP="$ROOT/.build/GlassFan.app"
 CONFIG="${1:-release}"
 
 # Version and build number go into Info.plist. A release sets them from its tag;

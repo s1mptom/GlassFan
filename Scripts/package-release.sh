@@ -36,7 +36,7 @@ notarise() {
 echo "==> Disk image"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto GlassFan.app "$STAGE/GlassFan.app"
+ditto .build/GlassFan.app "$STAGE/GlassFan.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "GlassFan $VERSION" -srcfolder "$STAGE" -ov -format UDZO -fs APFS \
     "$DIST/$NAME.dmg" >/dev/null
@@ -47,11 +47,11 @@ if notarise "$DIST/$NAME.dmg"; then
     xcrun stapler staple "$DIST/$NAME.dmg"
     # The app inside the image is notarised with it; staple the loose app too so
     # the zip carries its ticket.
-    xcrun stapler staple GlassFan.app || true
+    xcrun stapler staple .build/GlassFan.app || true
 fi
 
 echo "==> Zip"
-ditto -c -k --sequesterRsrc --keepParent GlassFan.app "$DIST/$NAME.zip"
+ditto -c -k --sequesterRsrc --keepParent .build/GlassFan.app "$DIST/$NAME.zip"
 
 echo "==> Checksums"
 (cd "$DIST" && shasum -a 256 "$NAME.dmg" "$NAME.zip" > SHA256SUMS.txt)

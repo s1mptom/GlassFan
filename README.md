@@ -274,7 +274,7 @@ Then build the app:
 git clone https://github.com/s1mptom/GlassFan.git
 cd GlassFan
 ./Scripts/build-app.sh
-open GlassFan.app
+open .build/GlassFan.app
 ```
 
 Then install the helper from **Settings → Fan control → Install**, as above.
@@ -533,7 +533,7 @@ silicon, сделанный под macOS 26 и Liquid Glass.
   или выполните `xattr -dr com.apple.quarantine /Applications/GlassFan.app`.
 - **Собрать самому:** Xcode 26 и компонент Metal
   (`xcodebuild -downloadComponent MetalToolchain`), затем `./Scripts/build-app.sh`
-  и `open GlassFan.app`.
+  и `open .build/GlassFan.app`.
 - **Управление вентиляторами:** Настройки → Управление вентиляторами → Установить
   (macOS спросит пароль один раз).
 - **Режимы:** Системный, Фиксированный, Кривая. Кривая может опускаться до 0 —
