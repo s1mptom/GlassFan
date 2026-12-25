@@ -33,7 +33,9 @@ struct GlassBladesTests {
         let slow = try round(level: 0.2), fast = try round(level: 1)
         // The gap from right ahead of a blade to the trailing edge of the one before it.
         for around in [slow, fast] { #expect(around[4] < around[9] && around[9] < around[14]) }
-        #expect(fast[4..<14].reduce(0, +) > 1.5 * slow[4..<14].reduce(0, +))
+        // Summed apart: Xcode 26 gives up on both in one expression.
+        let slowGap: Double = slow[4..<14].reduce(0, +), fastGap: Double = fast[4..<14].reduce(0, +)
+        #expect(fastGap > slowGap * 1.5)
     }
 
     @Test("A fan going back and forth over the edge of a speed step has its blades drawn once for each side")
