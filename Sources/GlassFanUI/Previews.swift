@@ -16,8 +16,8 @@ private struct PreviewShell: View {
          alarming: Bool = false,
          fanless: Bool = false,
          sleptAt: Int? = nil,
-         frost: Double = GlassStyle.defaultFrost,
-         tint: Double = GlassStyle.defaultTint,
+         frost: Double = GlassStyle.defaultKind.frost,
+         tint: Double = GlassStyle.defaultKind.tint,
          sensorFilter: SensorFilter = .essential,
          sensorSort: SensorSort = .importance,
          curves: Int = 1) {

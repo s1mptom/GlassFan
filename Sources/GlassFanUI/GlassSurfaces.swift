@@ -2,23 +2,57 @@ import SwiftUI
 import AppKit
 import FanKit
 
-/// The look of the glass, as two dials rather than a handful of presets: how much the
-/// surfaces frost over, and whether they lean light or dark. Both are taste, and taste
-/// depends on the wallpaper behind the window, so neither belongs in a constant.
+/// Ready-made glass: a setting of both dials under one name. Chosen by eye over light and
+/// dark wallpapers, to be told apart at a glance and read over any of them.
+enum GlassKind: CaseIterable {
+    case clear, frosted, night, day
+
+    var frost: Double {
+        switch self {
+        case .clear:   return 0.08
+        case .frosted: return 0.9
+        case .night:   return 0.34
+        case .day:     return 0.6
+        }
+    }
+
+    var tint: Double {
+        switch self {
+        case .clear:   return -0.65
+        case .frosted: return -0.4
+        case .night:   return -0.92
+        case .day:     return 0.9
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .clear:   return L10n.t("Чистое", "Clear")
+        case .frosted: return L10n.t("Матовое", "Frosted")
+        case .night:   return L10n.t("Ночь", "Night")
+        case .day:     return L10n.t("День", "Day")
+        }
+    }
+
+    /// The kind the dials stand at, to the percent they show; none once one has been moved.
+    static func inForce(frost: Double, tint: Double) -> GlassKind? {
+        allCases.first { abs($0.frost - frost) < 0.005 && abs($0.tint - tint) < 0.005 }
+    }
+}
+
+/// The look of the glass, as two dials: how much the surfaces frost over, and whether they
+/// lean light or dark. Both are taste, and taste depends on the wallpaper behind the window,
+/// so the ready-made kinds only set the dials.
 enum GlassStyle {
     static let frostKey = "glassFrost"
     static let tintKey = "glassTint"
 
-    /// 0 leaves the window a clear pane; 1 frosts it right over.
-    static let defaultFrost = 0.5
-
-    /// Negative darkens, positive lightens. Out of the box the tone follows the
-    /// system's appearance: a Mac in Dark Mode gets dark glass, one in Light
-    /// Mode gets light glass. Only a default - the moment the dial is touched
+    /// Out of the box the glass follows the system's appearance: a Mac in Dark Mode gets
+    /// night, one in Light Mode gets day. Only a default - the moment a dial is touched
     /// the stored value wins and the appearance no longer matters.
-    static var defaultTint: Double { defaultTint(dark: systemIsDark) }
+    static var defaultKind: GlassKind { defaultKind(dark: systemIsDark) }
 
-    static func defaultTint(dark: Bool) -> Double { dark ? -0.5 : 0.5 }
+    static func defaultKind(dark: Bool) -> GlassKind { dark ? .night : .day }
 
     private static var systemIsDark: Bool {
         NSApplication.shared.effectiveAppearance
@@ -31,7 +65,9 @@ enum GlassStyle {
     /// desktop shows through and reads lighter than the model says.
     static let inkFlipTint = 0.4
 
+    /// 0 leaves the window a clear pane; 1 frosts it right over.
     static let frostRange: ClosedRange<Double> = 0...1
+    /// Negative darkens, positive lightens.
     static let tintRange: ClosedRange<Double> = -1...1
 
     /// Two veils, not one.
@@ -205,7 +241,6 @@ struct VisualEffectBackground: NSViewRepresentable {
 /// user's two dials.
 struct GlassBackground: View {
     private var window: WindowState { .shared }
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
@@ -215,12 +250,25 @@ struct GlassBackground: View {
             if !WindowBlur.isAvailable {
                 VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
             }
-            // With Reduce Transparency on it is the ink's opposite, solid, whatever the Frost
-            // dial says. The tone still goes over it.
-            Rectangle().fill(reduceTransparency ? Palette.surface : GlassStyle.frostVeil(window.frost))
-            Rectangle().fill(GlassStyle.toneVeil(window.tint))
+            GlassVeils(frost: window.frost, tint: window.tint)
         }
         .ignoresSafeArea()
+    }
+}
+
+/// The two veils, over the window's blurred desktop or over a sample's painted one.
+struct GlassVeils: View {
+    let frost: Double
+    let tint: Double
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        ZStack {
+            // With Reduce Transparency on it is the ink's opposite, solid, whatever the Frost
+            // dial says. The tone still goes over it.
+            Rectangle().fill(reduceTransparency ? Palette.surface : GlassStyle.frostVeil(frost))
+            Rectangle().fill(GlassStyle.toneVeil(tint))
+        }
     }
 }
 

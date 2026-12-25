@@ -170,7 +170,7 @@ struct PagesTests {
         defer { defaults.removePersistentDomain(forName: name) }
         defaults.removePersistentDomain(forName: name)
         let state = WindowState(defaults: defaults)
-        #expect(state.screen == .overview && state.frost == GlassStyle.defaultFrost)
+        #expect(state.screen == .overview && state.frost == GlassStyle.defaultKind.frost)
         state.screen = .sensors
         state.frost = 0.25
         #expect(defaults.object(forKey: GlassStyle.frostKey) == nil)

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GlassFanUI
 
@@ -91,11 +92,29 @@ struct GlassStyleTests {
     /// ink flip, so neither ships as white text on a light pane or the reverse.
     @Test("defaults follow the appearance and land on the right side of the flip")
     func defaultsFollowAppearance() {
-        #expect(GlassStyle.defaultFrost == 0.5)
-        #expect(GlassStyle.defaultTint(dark: true) == -0.5)
-        #expect(GlassStyle.defaultTint(dark: false) == 0.5)
-        #expect(GlassStyle.isLight(tint: GlassStyle.defaultTint(dark: true)) == false)
-        #expect(GlassStyle.isLight(tint: GlassStyle.defaultTint(dark: false)) == true)
+        #expect(GlassStyle.isLight(tint: GlassStyle.defaultKind(dark: true).tint) == false)
+        #expect(GlassStyle.isLight(tint: GlassStyle.defaultKind(dark: false).tint) == true)
+    }
+
+    @Test("the dials stand at a ready-made kind until one of them is moved")
+    func readyMadeKinds() {
+        for kind in GlassKind.allCases {
+            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint) == kind)
+            #expect(GlassKind.inForce(frost: kind.frost + 0.01, tint: kind.tint) == nil)
+            #expect(GlassKind.inForce(frost: kind.frost, tint: kind.tint + 0.01) == nil)
+        }
+    }
+
+    /// By the arithmetic of the two veils, over a wallpaper with nothing else on it. A white
+    /// one is the usual case, not the worst: it is any document window behind this one.
+    @Test("ready-made glass can be read over white and over black", arguments: GlassKind.allCases, [0.0, 1.0])
+    func kindsAreReadable(kind: GlassKind, wallpaper: Double) {
+        let frosted = wallpaper + (GlassStyle.materialLevel - wallpaper) * GlassStyle.frostOpacity(kind.frost)
+        let tone = GlassStyle.toneIsWhite(kind.tint) ? 1.0 : 0
+        let backing = frosted + (tone - frosted) * GlassStyle.toneOpacity(kind.tint)
+        let ink = GlassStyle.isLight(tint: kind.tint) ? 0.08 : 1
+        let luminance = [backing, ink].map { pow(($0 + 0.055) / 1.055, 2.4) }.sorted()
+        #expect((luminance[1] + 0.05) / (luminance[0] + 0.05) > 4.5)
     }
 
     @Test("values beyond the dials' travel are clamped rather than extrapolated")

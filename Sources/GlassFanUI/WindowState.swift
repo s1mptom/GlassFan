@@ -35,8 +35,9 @@ final class WindowState {
         let number = { (key: String, fallback: Double) in
             defaults.object(forKey: key) == nil ? fallback : defaults.double(forKey: key)
         }
-        frost = number(GlassStyle.frostKey, GlassStyle.defaultFrost)
-        tint = number(GlassStyle.tintKey, GlassStyle.defaultTint)
+        let glass = GlassStyle.defaultKind
+        frost = number(GlassStyle.frostKey, glass.frost)
+        tint = number(GlassStyle.tintKey, glass.tint)
         fan = defaults.integer(forKey: "fans.selected")
         fansLinked = defaults.bool(forKey: "fans.linked")
         sensorFilter = defaults.string(forKey: "sensors.filter").flatMap(SensorFilter.init) ?? .essential

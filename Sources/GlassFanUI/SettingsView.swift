@@ -5,7 +5,6 @@ import FanKit
 struct SettingsView: View {
     @Environment(DaemonClient.self) private var client
     @Environment(DaemonInstaller.self) private var installer
-    @Bindable private var window = WindowState.shared
     @AppStorage(DockPresence.key) private var hidesFromDock = false
     /// The system's to know, not ours to store: it can be switched off in System Settings.
     @State private var loginStatus = LaunchAtLogin.status
@@ -25,16 +24,17 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: Metrics.gap) {
                 row {
-                    Group {
+                    VStack(alignment: .leading, spacing: 18) {
                         if let config = configBinding() {
                             // Nobody to take an edit: it would be shown, and lost.
                             safety(config).disabled(!client.isConnected)
                         } else {
                             daemonMissing
                         }
+                        if client.isConnected, client.snapshot?.fans.isEmpty == false { release }
                     }
                     .settingsCard().riseIn(0.02)
-                    glass.settingsCard().riseIn(0.08)
+                    GlassSettings().settingsCard().riseIn(0.08)
                 }
                 row {
                     daemon.settingsCard().riseIn(0.14)
@@ -92,50 +92,6 @@ struct SettingsView: View {
                                       "These appear once the daemon is installed."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.quiet)
-        }
-    }
-
-    private var isDefaultGlass: Bool {
-        abs(window.frost - GlassStyle.defaultFrost) < 0.001 && abs(window.tint - GlassStyle.defaultTint) < 0.001
-    }
-
-    private var glass: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            // The reset rides over the caption's row rather than in it, so its taller
-            // type does not push this card's content below the one beside it.
-            SectionCaption(text: L10n.t("Стекло", "Glass"))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .trailing) {
-                    // Only offered once the dials have actually been moved: a reset that
-                    // is always there invites a press that does nothing.
-                    if !isDefaultGlass {
-                        Button(L10n.t("Сбросить", "Reset")) {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                window.frost = GlassStyle.defaultFrost
-                                window.tint = GlassStyle.defaultTint
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.calm)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: isDefaultGlass)
-            LabelledSlider(
-                title: L10n.t("Матовость", "Frost"),
-                valueText: "\(Int(window.frost * 100)) %",
-                value: $window.frost, range: GlassStyle.frostRange, step: nil
-            )
-            LabelledSlider(
-                title: L10n.t("Тон", "Tone"),
-                valueText: window.tint == 0 ? L10n.t("ровно", "neutral") : String(format: "%+.0f %%", window.tint * 100)
-                    .replacingOccurrences(of: "-", with: "\u{2212}"),
-                value: $window.tint, range: GlassStyle.tintRange, step: nil,
-                footnote: L10n.t("Регулирует подложку окна. Карточки всегда прозрачные.",
-                                 "Adjusts the window backing. The cards stay clear."),
-                neutral: 0
-            )
         }
     }
 
@@ -235,7 +191,6 @@ struct SettingsView: View {
                 Button(L10n.t("Установить", "Install")) { installer.install() }
                     .buttonStyle(.glassProminent)
             }
-            if client.isConnected, client.snapshot?.fans.isEmpty == false { release }
             Spacer(minLength: 0)
             if client.isConnected, let snapshot = client.snapshot {
                 HStack(spacing: 16) {
