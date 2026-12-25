@@ -289,7 +289,7 @@ private struct EdgeDistance: NSViewRepresentable {
 /// on every frame of the display - about 120 commits a second, for a six-point
 /// dot, for as long as the app is open. It was the single largest consumer of
 /// CPU in the app, and it kept going after the window was closed, because
-/// closing a SwiftUI window hides it rather than tearing it down. A CABasicAnimation
+/// closing a SwiftUI window hides it rather than tearing it down. An animation
 /// on a layer is handed to the render server once and costs the process nothing
 /// after that.
 struct LiveDot: NSViewRepresentable {
@@ -327,14 +327,10 @@ struct LiveDot: NSViewRepresentable {
         layer.backgroundColor = color.cgColor
         layer.shadowColor = color.cgColor
         if layer.animation(forKey: "breathe") == nil {
-            let breathe = CABasicAnimation(keyPath: "opacity")
-            breathe.fromValue = 0.5
-            breathe.toValue = 1
-            breathe.duration = 1.3
-            breathe.autoreverses = true
-            breathe.repeatCount = .infinity
-            breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(breathe, forKey: "breathe")
+            // Twenty steps a second: the dot is on every page for as long as the window is open.
+            layer.add(CAKeyframeAnimation.stepped("opacity", seconds: 2.6, rate: 20) {
+                0.75 - 0.25 * cos(2 * Double.pi * $0)
+            }, forKey: "breathe")
         }
     }
 }

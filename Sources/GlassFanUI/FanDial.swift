@@ -194,7 +194,7 @@ struct FanDial: View {
     /// with the window closed: two dials, 19% of a core; no dials, 5.6%.
     ///
     /// So the disc is rendered to a bitmap once per speed step - ten of them
-    /// across the range - and a CABasicAnimation on the layer turns it. That
+    /// across the range - and an animation on the layer turns it. That
     /// runs on the render server, on the GPU, and the process does nothing per
     /// frame at all. A change of speed reads the angle back from the
     /// presentation layer and restarts from there, so nothing jumps.
@@ -381,13 +381,29 @@ private struct SpinningDisc: NSViewRepresentable {
         // Clockwise on screen: the layer's z axis points out of it, and AppKit's
         // coordinate space is not flipped, so a positive rotation is
         // counter-clockwise - hence the sign.
-        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-        turn.fromValue = current
-        turn.toValue = current - 2 * Double.pi
-        turn.duration = 360 / wanted
-        turn.repeatCount = .infinity
-        turn.timingFunction = CAMediaTimingFunction(name: .linear)
-        layer.add(turn, forKey: "spin")
+        layer.add(CAKeyframeAnimation.stepped("transform.rotation.z", seconds: 360 / wanted, rate: 60) {
+            current - 2 * Double.pi * $0
+        }, forKey: "spin")
+    }
+}
+
+extension CAKeyframeAnimation {
+    /// An endless loop drawn `rate` times a second and no oftener; `value` is asked for the share
+    /// of the loop gone by.
+    ///
+    /// Left continuous, an animation is drawn at the display's full 120 Hz, and macOS takes no
+    /// notice of `preferredFrameRateRange`. Every one of those frames has the window server lay
+    /// the glass out again: with the blades and the status dot in steps the overview takes
+    /// 0.22 W of the GPU instead of 0.42, and 30% of a core in the window server instead of 45.
+    static func stepped(_ keyPath: String, seconds: Double, rate: Double,
+                        value: (Double) -> Double) -> CAKeyframeAnimation {
+        let steps = max(Int((seconds * rate).rounded()), 1)
+        let loop = CAKeyframeAnimation(keyPath: keyPath)
+        loop.values = (0..<steps).map { value(Double($0) / Double(steps)) }
+        loop.calculationMode = .discrete
+        loop.duration = seconds
+        loop.repeatCount = .infinity
+        return loop
     }
 }
 

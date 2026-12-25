@@ -1,3 +1,4 @@
+import QuartzCore
 import Testing
 import Foundation
 import CoreGraphics
@@ -42,5 +43,17 @@ struct FanGeometryTests {
         let tip = pts[radii.firstIndex(of: radii.max()!)!]
         let root = pts[0]
         #expect(atan2(Double(tip.x), -Double(tip.y)) < atan2(Double(root.x), -Double(root.y)))
+    }
+
+    /// A continuous loop costs twice the power (see `stepped`). The first picture again at the
+    /// end would hold the blades still for a step on every turn.
+    @Test("a loop is drawn so many times a second, and joins its start without a pause")
+    func steppedLoop() throws {
+        let loop = CAKeyframeAnimation.stepped("opacity", seconds: 1.2, rate: 60) { $0 }
+        let values = try #require(loop.values as? [Double])
+        #expect(values.count == 72)
+        #expect(values.first == 0)
+        #expect(values.last == 71.0 / 72)
+        #expect(loop.calculationMode == .discrete)
     }
 }
