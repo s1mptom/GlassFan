@@ -46,9 +46,9 @@ actual work.
   its own colour, the rest dashed, each numbered at its end and each showing where its own
   sensors stand at the moment.
 - **A live dot with a tail** — the curve editor marks where the fan really is, by the
-  temperature that drives it and the speed it runs at. It is a bead of orange glass; on a
-  sudden leap it swells and leaves a streak of light behind it, gone in half a second, and
-  a slow drift does neither.
+  temperature that drives it and the speed it runs at. It is a bead of orange glass, and
+  the faster it goes the larger it is; on a sudden leap it leaves a streak of light behind
+  it, gone in half a second.
 - **Driven by the sensors you pick** — a curve follows the hottest of any set of
   sensors, with hysteresis and smoothing so the fans do not hunt: they speed up in
   seconds, slow down over a minute or so, and a stopped fan is not started by a spike.
@@ -71,8 +71,8 @@ actual work.
   away. With the window closed the Dock icon can go too, and GlassFan can open at login as
   the menu bar item alone (Settings › The app).
 - **Liquid Glass throughout** — the screens are one grid of cards, the tabs sit in the
-  window's own toolbar row, and each fan's speed stands on a disc of clear glass over its
-  turning blades. The window's glass comes in four kinds — clear, frosted, night and day —
+  window's own toolbar row, and each fan turns blades of tinted glass round a flat middle
+  with its speed on it. The window's glass comes in four kinds — clear, frosted, night and day —
   with frost and tone to fine-tune it, and the selection is a drop of glass you can pick
   up. In the segmented controls it is the system's own on macOS 27; in the curve list,
   under a curve point being dragged, and on macOS 26 it is GlassFan's, made to the same

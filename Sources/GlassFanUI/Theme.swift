@@ -129,10 +129,6 @@ enum Palette {
             ? NSColor(white: 1, alpha: 0.56) : NSColor(hex: "#10141a").withAlphaComponent(0.68)
     }
 
-    /// The blades of a dial the app is driving. Pale blue on dark glass reads as "lit";
-    /// on light glass the same blue disappears, so it deepens instead.
-    static let blade = Color.adaptive(light: "#1f4f86", dark: "#cfe5ff")
-
     /// The opposite of `ink`, for the few places that need to read as a hole punched
     /// through the interface rather than a mark laid on it - the hollow centre of a
     /// curve handle, for one.

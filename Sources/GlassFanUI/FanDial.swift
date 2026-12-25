@@ -2,18 +2,8 @@ import SwiftUI
 import AppKit
 import FanKit
 
-/// The blades and hub, from `FanGeometry`: six swept crescents, tips at 0.35 of
-/// the frame's side - where the dial's blades have always reached.
-struct FanBlades: Shape {
-    func path(in rect: CGRect) -> Path {
-        let side = min(rect.width, rect.height)
-        return Path(FanGeometry.path(centre: CGPoint(x: rect.midX, y: rect.midY),
-                                     radius: side * 0.3485))
-    }
-}
-
-/// The fan gauge: an arc for how fast it is turning, blades that turn at a speed
-/// proportional to the rpm, and the number in the middle.
+/// The fan gauge: an arc for how fast it is turning, glass blades that turn at a speed
+/// proportional to the rpm, and a flat middle with the number on it.
 struct FanDial: View {
     let rpm: Double
     let limits: FanLimits
@@ -47,7 +37,7 @@ struct FanDial: View {
     private let visibility = WindowVisibility.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.displayScale) private var displayScale
     @State private var discImage: CGImage?
 
     /// Share of the fan's top speed, not of the span above its minimum: measured from
@@ -83,30 +73,26 @@ struct FanDial: View {
         Double(speedLevel) / Double(Self.speedSteps) * Self.topSpinRate
     }
 
-    /// How far from "five petals" towards "a turning disc" this speed is.
-    private var blurred: Double {
+    /// How far towards full speed the blades are drawn: their wake grows with it.
+    private var level: Double {
         Double(speedLevel) / Double(Self.speedSteps)
     }
 
-    private var bladeColor: Color {
-        alert ? Palette.critical : (controlled ? Palette.blade : Palette.ink)
-    }
+    private var tint: GlassBlades.Tint { alert ? .alert : controlled ? .own : .system }
 
-    /// Faint while stopped, so a still fan does not draw the eye; a turning one earns
-    /// a little more presence, and more again under the glass, which dims them.
-    private var bladeOpacity: Double {
-        rpm <= 0 ? 0.07 : showsValue ? 0.34 : 0.16
-    }
+    /// A stopped fan steps back, and from half speed on the glass is all there.
+    private var presence: Double { 0.76 + 0.24 * min(level * 2, 1) }
+
+    /// The arc's width. On a small dial a little thicker, or next to the blades it is a hair.
+    private var line: CGFloat { size * (showsValue ? 0.023 : 0.032) }
 
     var body: some View {
         ZStack {
             track
             arc
-            disc
-            if showsValue {
-                hub
-                readout
-            }
+            blades
+            middle
+            if showsValue { readout }
         }
         .frame(width: size, height: size)
         // An arc, turning blades and a number say nothing to VoiceOver on their own,
@@ -124,10 +110,10 @@ struct FanDial: View {
     private var track: some View {
         Circle()
             // Under the arc, which keeps its whole width inside the dial.
-            .inset(by: size * 0.023 / 2)
+            .inset(by: line / 2)
             .trim(from: 0, to: 0.75)
             .stroke(Palette.ink.opacity(0.09),
-                    style: StrokeStyle(lineWidth: size * 0.023, lineCap: .round))
+                    style: StrokeStyle(lineWidth: line, lineCap: .round))
             .rotationEffect(.degrees(135))
     }
 
@@ -141,7 +127,7 @@ struct FanDial: View {
     /// without. A `strokeEnd` on a shape layer animates on the render server
     /// and costs the process nothing after the write.
     private var arc: some View {
-        ArcLayer(size: size, fraction: fraction, eases: setting == nil, colors: arcColors,
+        ArcLayer(size: size, line: line, fraction: fraction, eases: setting == nil, colors: arcColors,
                  glow: showsValue ? glow : nil, glowColors: glowColors)
             .frame(width: size, height: size)
     }
@@ -173,14 +159,13 @@ struct FanDial: View {
         return colors.map { $0.resolve(in: environment).cgColor }
     }
 
-    /// What the disc looks like at this speed step, as a key for the render.
-    private struct DiscKey: Equatable {
-        let size: CGFloat; let spread: Double; let tint: Color; let ink: Double
-        let scheme: ColorScheme
-    }
-
-    private var discKey: DiscKey {
-        DiscKey(size: size, spread: blurred, tint: bladeColor, ink: bladeOpacity, scheme: scheme)
+    /// The blades at this speed step, at twice the screen's own pixels: a picture turned at the
+    /// screen's own has teeth. Rounded up, or a window being resized would have the speed ring's
+    /// drawn afresh for every point.
+    private var picture: GlassBlades {
+        let pixels = size * displayScale * 2
+        return GlassBlades(pixels: Int((pixels / 64).rounded(.up)) * 64, tint: tint,
+                           dark: scheme == .dark, level: level, value: showsValue)
     }
 
     /// The turning disc: a picture, turned by the render server.
@@ -193,7 +178,7 @@ struct FanDial: View {
     /// overview that tree contains a chart of seven hundred marks. Bisected
     /// with the window closed: two dials, 19% of a core; no dials, 5.6%.
     ///
-    /// So the disc is rendered to a bitmap once per speed step - ten of them
+    /// So the disc is drawn to a bitmap once per speed step - ten of them
     /// across the range - and an animation on the layer turns it. That
     /// runs on the render server, on the GPU, and the process does nothing per
     /// frame at all. A change of speed reads the angle back from the
@@ -202,37 +187,69 @@ struct FanDial: View {
         SpinningDisc(image: discImage, size: size, degreesPerSecond: spinRate,
                      paused: spinRate == 0 || !visibility.isVisible || reduceMotion)
             .frame(width: size, height: size)
-            .task(id: discKey) {
-                let renderer = ImageRenderer(content:
-                    TurningDisc(size: size, spread: blurred,
-                                tint: bladeColor, ink: bladeOpacity)
-                        .environment(\.colorScheme, scheme))
-                renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-                discImage = renderer.cgImage
+            .task(id: picture) {
+                let picture = picture
+                let drawn = await Task.detached(priority: .userInitiated) { picture.picture() }.value
+                // Two speeds in a row are drawn side by side, and the first may come in last.
+                if !Task.isCancelled { discImage = drawn }
             }
     }
 
-    /// The glass the number stands on, over the middle of the blades: they turn under it and
-    /// stick out from under its rim. The window server bends them as it lays the frame
-    /// out, so this too costs the process nothing while they turn.
-    private var hub: some View {
-        Group {
-            if reduceTransparency {
-                Circle().fill(Palette.surface)
-                    .overlay(Circle().strokeBorder(Palette.ink.opacity(0.14), lineWidth: 0.5))
-            } else {
-                Color.clear.glassEffect(
-                    .clear.tint(scheme == .dark ? .black.opacity(0.42) : .white.opacity(0.35)), in: .circle)
+    /// The blades in the dish they lie in, and the lamp at the top left, which stands still as they
+    /// turn. They are painted fully lit and what is far from the lamp is shaded, so that the
+    /// glass near it keeps its colour instead of going milky under a white veil.
+    private var blades: some View {
+        let dark = scheme == .dark, tip = size * GlassBlades.tip(value: showsValue)
+        let band = tip - size * GlassBlades.hub(value: showsValue)
+        let depth = tint.depth(dark: dark), gloss = tint.gloss(dark: dark)
+        let far = dark ? 0.5 : 0.3, near = dark ? 0.26 : 0.14
+        return ZStack {
+            Circle().fill(dark ? .black.opacity(0.34) : .white.opacity(0.4))
+                .frame(width: tip * 2 + size * 0.012, height: tip * 2 + size * 0.012)
+            Group {
+                disc
+                ZStack {
+                    Circle().fill(AngularGradient(stops: [
+                        .init(color: depth.opacity(far), location: 0),
+                        .init(color: depth.opacity(near), location: 0.2),
+                        .init(color: depth.opacity(0), location: 0.42),
+                        .init(color: depth.opacity(0), location: 0.58),
+                        .init(color: depth.opacity(near), location: 0.8),
+                        .init(color: depth.opacity(far), location: 1),
+                    ], center: .center, angle: .degrees(45)))
+                    // Broad and soft: a fine line of gloss reads as a scratch.
+                    Circle()
+                        .stroke(AngularGradient(stops: [
+                            .init(color: gloss.opacity(0), location: 0.49),
+                            .init(color: gloss.opacity(dark ? 0.24 : 0.5), location: 0.625),
+                            .init(color: gloss.opacity(0), location: 0.76),
+                        ], center: .center), lineWidth: band * 0.3)
+                        .padding(band * 0.22)
+                        .blur(radius: band * 0.11)
+                }
+                .frame(width: tip * 2, height: tip * 2)
+                .mask(Circle())
+                // One picture: the blades turn under it, and left as it is it would be blurred
+                // afresh on every frame of that.
+                .drawingGroup()
             }
+            .opacity(presence)
         }
-        .frame(width: size * 0.64, height: size * 0.64)
+    }
+
+    /// Flat, with a hairline round it, whether there is a number on it or not.
+    private var middle: some View {
+        let dark = scheme == .dark, side = size * 2 * GlassBlades.hub(value: showsValue)
+        return Circle().fill(tint.middle(dark: dark, value: showsValue))
+            .overlay(Circle().strokeBorder(.white.opacity(dark ? 0.16 : 0.6), lineWidth: max(size * 0.006, 0.6)))
+            .frame(width: side, height: side)
     }
 
     private var readout: some View {
         VStack(spacing: 0) {
             Text(Format.rpm(setting?.rpm ?? rpm))
-                // Four digits, and air between them and the hub's rim.
-                .font(.system(size: size * 0.212, weight: .semibold))
+                // Four digits, and air between them and the rim of the middle.
+                .font(.system(size: size * 0.196, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink)
                 // Digits roll to the new value rather than being swapped out
@@ -246,55 +263,12 @@ struct FanDial: View {
             if showsCaption {
                 Text(L10n.t("об/мин", "rpm"))
                     // A caption at any size of the dial.
-                    .font(.system(size: min(max(10, size * 0.08), 15)))
-                    // The glass is lighter than the card: a caption takes more ink on it.
+                    .font(.system(size: min(max(10, size * 0.074), 15)))
+                    // Lighter than the card, the middle takes more ink for a caption.
                     .foregroundStyle(Palette.ink.opacity(0.7))
                     .offset(y: size * -0.02)
             }
         }
-    }
-}
-
-/// The blades and the wake they drag. Never on screen as a view: `FanDial`
-/// renders it to a bitmap and hands the bitmap to `SpinningDisc`.
-private struct TurningDisc: View {
-    let size: CGFloat
-    /// How far towards full speed, 0 to 1.
-    let spread: Double
-    let tint: Color
-    let ink: Double
-
-    var body: some View {
-        ZStack {
-            // Behind each blade only - see `FanGeometry.wake`.
-            ZStack {
-                ForEach(Array(FanGeometry.wake(spread: spread).enumerated()), id: \.offset) { _, ghost in
-                    FanBlades()
-                        .fill(tint)
-                        .opacity(ghost.opacity)
-                        .rotationEffect(.radians(ghost.angle))
-                }
-            }
-            .blur(radius: size * 0.005)
-            // Every copy converges on the hub; faded there, or they collect into a
-            // bright ring just outside it.
-            .mask(
-                RadialGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .clear, location: 0.17),
-                        .init(color: .white, location: 0.24),
-                        .init(color: .white, location: 1),
-                    ],
-                    center: .center, startRadius: 0, endRadius: size / 2)
-            )
-            FanBlades().fill(tint)
-        }
-        // One layer, faded as a whole: the crisp blades cover their own wake
-        // where they overlap it, as solid blades would.
-        .compositingGroup()
-        .opacity(ink)
-        .frame(width: size, height: size)
     }
 }
 
@@ -416,6 +390,7 @@ extension CAKeyframeAnimation {
 /// and a pool of light on the card behind the whole dial.
 private struct ArcLayer: NSViewRepresentable {
     let size: CGFloat
+    let line: CGFloat
     let fraction: Double
     /// Not under a hand, which it would trail behind.
     let eases: Bool
@@ -486,12 +461,12 @@ private struct ArcLayer: NSViewRepresentable {
             let bounds = CGRect(x: 0, y: 0, width: size, height: size)
             state.gradient.frame = bounds
             state.mask.frame = bounds
-            state.mask.lineWidth = size * 0.023
+            state.mask.lineWidth = line
             // The layer is not flipped: y is up and angles run counter-clockwise
             // from the x axis. The gauge sweeps from bottom-left (225 degrees)
             // over the top to bottom-right (-45 degrees), which on screen is
             // clockwise - decreasing angle, hence `clockwise: true`.
-            let inset = size * 0.023 / 2
+            let inset = line / 2
             let path = CGMutablePath()
             path.addArc(center: CGPoint(x: size / 2, y: size / 2), radius: size / 2 - inset,
                         startAngle: .pi * 1.25, endAngle: -.pi * 0.25, clockwise: true)
