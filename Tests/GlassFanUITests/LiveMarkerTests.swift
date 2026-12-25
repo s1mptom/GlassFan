@@ -94,7 +94,7 @@ import Testing
         #expect(zip(first, pictures(view)).allSatisfy { $0 === $1 } && zip(first, pictures(another)).allSatisfy { $0 === $1 })
     }
 
-    @Test("The bead stays on a dot that leaps straight back, though the tail folds under it")
+    @Test("The bead stays large on a leap straight back, though the tail folds under it")
     func back() {
         let there = glide(0, 200), back = glide(200, 0, at: 1)
         let run = LiveMarkerView.run([there, back]), tail = lengths(there, back)
@@ -102,6 +102,27 @@ import Testing
         #expect(tail[1...15].min()! < 30 && run[1...15].min()! > 30)
         // On a leap one way it is the tail's own length.
         #expect(zip(LiveMarkerView.run([there]), lengths(there)).allSatisfy { abs($0 - $1) < 0.01 })
+    }
+
+    @Test("The dot is a bead of glass at rest too, and only a leap makes it larger")
+    func bead() {
+        let view = LiveMarkerView()
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        view.layoutSubtreeIfNeeded()
+        let glow = view.layer!.sublayers![0].sublayers![1], bead = view.layer!.sublayers![0].sublayers![2]
+        func sizes(_ x: Double, dimmed: Bool = false) -> [Double]? {
+            view.show(dot: CGPoint(x: x, y: 100), label: .zero, reading: "", dimmed: dimmed, duration: 0.8)
+            return (bead.animation(forKey: "transform.scale") as? CAKeyframeAnimation)?.values as? [Double]
+        }
+        #expect(sizes(20) == nil && sizes(24) == nil)
+        #expect(bead.contents != nil && bead.opacity == 1 && abs(bead.frame.width * 18 / 24 - 12) < 0.01)
+        // The glow fades while a point is set, and a small move meanwhile does not cut that short.
+        #expect(sizes(24, dimmed: true) == nil && sizes(26, dimmed: true) == nil)
+        #expect(glow.animation(forKey: "fade") != nil)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let leap = sizes(320)!
+        #expect(abs(leap.max()! - 1) < 0.01 && abs(leap.last! - LiveMarkerView.atRest) < 0.01)
+        #expect(glow.animation(forKey: "transform.scale") != nil)
     }
 
     @Test("The demo's dot stands on its curve", arguments: [1, 3])

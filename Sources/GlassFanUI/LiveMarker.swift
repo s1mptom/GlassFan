@@ -35,13 +35,15 @@ final class LiveMarkerView: NSView {
     private let labelLayer = CALayer()
     /// The dot's parts, inside its layer so that they go where the dot goes, from the bottom
     /// up. The tail is a picture, stretched to what the run asks for and turned the way the dot
-    /// came from; the bead is the drop of glass the dot becomes while it runs.
+    /// came from; the bead of orange glass is the dot itself, and the faster it goes the larger
+    /// it is.
     private let tailLayer = CALayer()
     private let glowLayer = CAGradientLayer()
-    private let discLayer = CALayer()
     private let beadLayer = CALayer()
     private static let tailSize = CGSize(width: 200, height: 70)
     private static let beadSize = CGSize(width: 24, height: 24)
+    /// The bead is 18 points across at full speed and 12 at rest.
+    static let atRest: CGFloat = 12.0 / 18
 
     /// What is drawn, so that nothing is rasterised twice for the same reading.
     private var drawnReading: String?
@@ -72,8 +74,6 @@ final class LiveMarkerView: NSView {
         layer = root
         wantsLayer = true
         dotLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        discLayer.frame = dotLayer.bounds
-        discLayer.cornerRadius = diameter / 2
         glowLayer.type = .radial
         glowLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
         glowLayer.endPoint = CGPoint(x: 1, y: 1)
@@ -83,9 +83,11 @@ final class LiveMarkerView: NSView {
         tailLayer.bounds.size = Self.tailSize
         tailLayer.transform = Self.stretch(.zero)
         beadLayer.bounds.size = Self.beadSize
-        beadLayer.opacity = 0
+        beadLayer.transform = CATransform3DMakeScale(Self.atRest, Self.atRest, 1)
+        // At rest it is shown at less than half its pixels.
+        beadLayer.minificationFilter = .trilinear
         for layer in [tailLayer, beadLayer] { layer.position = CGPoint(x: diameter / 2, y: diameter / 2) }
-        [tailLayer, glowLayer, discLayer, beadLayer].forEach(dotLayer.addSublayer)
+        [tailLayer, glowLayer, beadLayer].forEach(dotLayer.addSublayer)
     }
 
     required init?(coder: NSCoder) { fatalError("LiveMarkerView is not made from a nib") }
@@ -135,7 +137,6 @@ final class LiveMarkerView: NSView {
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let pictures = Self.pictures[heat] ?? (Self.tailPicture(heat, dark: dark), Self.beadPicture(heat, dark: dark))
             Self.pictures[heat] = pictures
-            discLayer.backgroundColor = heat.cgColor
             glowLayer.colors = [0.5, 0.25, 0.07, 0].map { heat.withAlphaComponent($0).cgColor }
             tailLayer.contents = pictures.tail
             beadLayer.contents = pictures.bead
@@ -226,15 +227,19 @@ final class LiveMarkerView: NSView {
         }
     }
 
-    /// The dot under a bead of glass a little wider than itself: the dot a fifth bigger, its
-    /// colour gathered once more along the bead's edge, light on the rim, most of it from
-    /// above, parting a little into red and blue, and a dark line round it.
+    /// A bead of orange glass, lit from the top left as the cards are: thinner towards its edge,
+    /// deeper where the light goes in, bright on the far side where it gathers, with the lamp's
+    /// gleam on it, light on the rim, parting a little into red and blue, and a dark line round it.
     private static func beadPicture(_ heat: NSColor, dark: Bool) -> CGImage? {
-        let warm = channels(heat), white = SIMD3<Double>(1, 1, 1), radius = 9.0
+        let warm = channels(heat), white = SIMD3<Double>(1, 1, 1), deep = warm * SIMD3(0.92, 0.74, 0.64), radius = 9.0
         return picture(beadSize, scale: 3) { x, y in
-            let x = x - beadSize.width / 2, out = hypot(x, y), depth = radius - out, up = y / max(out, 0.01)
+            let x = x - beadSize.width / 2, out = hypot(x, y), depth = radius - out
+            let lit = (0.87 * y - 0.5 * x) / max(out, 0.01)
             func rim(_ depth: Double) -> Double {
-                exp(-pow((depth - 0.7) / 0.75, 2)) * (0.12 + 0.75 * pow(max(up, 0), 1.5) + 0.3 * pow(max(-up, 0), 2))
+                exp(-pow((depth - 0.7) / 0.75, 2)) * (0.12 + 0.75 * pow(max(lit, 0), 1.5) + 0.3 * pow(max(-lit, 0), 2))
+            }
+            func spot(_ atX: Double, _ atY: Double, _ width: Double, _ height: Double) -> Double {
+                exp(-pow((x - atX) / width, 2) - pow((y - atY) / height, 2))
             }
             let inside = smoothstep(-0.4, 0.4, depth)
             var rgb = SIMD3<Double>.zero, alpha = 0.0
@@ -245,8 +250,9 @@ final class LiveMarkerView: NSView {
             }
             lay(.zero, exp(-pow((depth + 0.45) / 0.5, 2)) * (dark ? 0.4 : 0.2))
             lay(white, inside * (dark ? 0.08 : 0.25))
-            lay(warm, inside * 0.5 * exp(-pow((depth - 1) / 1.4, 2)) * (0.65 - 0.35 * up))
-            lay(warm + (white - warm) * 0.28 * exp(-(x * x + pow(y - 3, 2)) / 9), smoothstep(7, 6.2, out))
+            lay(warm + (deep - warm) * smoothstep(-2, 6, y), inside * (0.6 + 0.4 * smoothstep(9, 6.8, out)))
+            lay(warm + (white - warm) * 0.55, inside * 0.75 * spot(1.8, -3.4, 4.2, 3))
+            lay(white, inside * 0.8 * spot(-2.6, 3.8, 2.1, 1.7))
             let light = SIMD3(rim(depth + 0.15), rim(depth), rim(depth - 0.15)) * inside, most = light.max()
             if most > 0 { lay(light / most, most) }
             return (rgb, alpha)
@@ -359,14 +365,15 @@ final class LiveMarkerView: NSView {
             layer.add(run, forKey: key)
         }
         run(tailLayer, "transform", ways.map { Self.stretch($0) })
-        let lift = Self.run(glides).map { Self.smoothstep(6, 30, $0) }
-        run(beadLayer, "opacity", lift)
-        run(beadLayer, "transform.scale", lift.map { 0.65 + 0.35 * $0 })
+        let lift = Self.run(glides).map { Self.smoothstep(6, 60, $0) }
+        run(beadLayer, "transform.scale", lift.map { Self.atRest + (1 - Self.atRest) * $0 })
+        run(glowLayer, "transform.scale", lift.map { 1 + 0.5 * $0 })
     }
 
     private func stopTail() {
-        tailLayer.removeAllAnimations()
-        beadLayer.removeAllAnimations()
+        // By name: the glow may be in the middle of fading.
+        tailLayer.removeAnimation(forKey: "transform")
+        [glowLayer, beadLayer].forEach { $0.removeAnimation(forKey: "transform.scale") }
     }
 
     private func set(opacity: Float, on layer: CALayer, animated: Bool) {
