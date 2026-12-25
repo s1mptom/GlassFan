@@ -160,10 +160,10 @@ struct FansView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background {
+                // On light glass the ground is white too, and would take back what the ink marks.
+                CardGround(strength: isSelected && scheme == .dark ? 1 : 0.6)
                 RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
                     .fill(Palette.ink.opacity(isSelected ? 0.075 : hoveredFan == item.index ? 0.055 : 0.03))
-                // On light glass the ground is white too, and would take back what the ink marks.
-                CardGround().opacity(isSelected && scheme == .dark ? 1 : 0.6)
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.85), value: fan?.index)
             .contentShape(Rectangle())
@@ -248,6 +248,8 @@ struct FansView: View {
             // The selector slides and the panel under it used to cut. A short
             // cross-fade ties the two halves of the same gesture together.
             .animation(.easeInOut(duration: 0.2), value: settingsBinding.wrappedValue.mode)
+            // One for the three: two panes of glass fading past each other would blink dark.
+            .background(CardGround())
 
             // Nothing follows a curve in the other modes, so there is nothing to smooth.
             if settingsBinding.wrappedValue.mode == .curve {
@@ -303,7 +305,6 @@ struct FansView: View {
         }
         .padding(Metrics.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(CardGround())
     }
 
     private func speedLine(_ rpm: Double) -> some View {
@@ -323,7 +324,6 @@ struct FansView: View {
             SpeedRing(rpm: rpm, limits: fan.limits, actualRPM: fan.actualRPM)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CardGround())
     }
 
     private func curvePanel(_ fan: FanReading, _ settings: Binding<FanSettings>) -> some View {
@@ -360,7 +360,6 @@ struct FansView: View {
                 .padding(16)
             }
         }
-        .background(CardGround())
     }
 
     /// Which of a fan's curves is being edited, kept per fan and within its curves.

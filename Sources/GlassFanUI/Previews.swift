@@ -18,7 +18,6 @@ private struct PreviewShell: View {
          sleptAt: Int? = nil,
          frost: Double = GlassStyle.defaultKind.frost,
          tint: Double = GlassStyle.defaultKind.tint,
-         lens: Bool = false,
          sensorFilter: SensorFilter = .essential,
          sensorSort: SensorSort = .importance,
          curves: Int = 1) {
@@ -27,7 +26,6 @@ private struct PreviewShell: View {
         WindowState.shared.screen = screen
         WindowState.shared.frost = frost
         WindowState.shared.tint = tint
-        WindowState.shared.lens = lens
         WindowState.shared.sensorFilter = sensorFilter
         WindowState.shared.sensorSort = sensorSort
         WindowState.shared.sensorsAscend = sensorSort.ascendingByDefault
@@ -60,7 +58,7 @@ private struct PreviewShell: View {
 /// would sink into it. The ink should have flipped to dark.
 #Preview("Light glass") { PreviewShell(.overview, frost: 1, tint: 1) }
 
-#Preview("Black glass") { PreviewShell(.overview, frost: GlassKind.black.frost, tint: GlassKind.black.tint, lens: true) }
+#Preview("Black glass") { PreviewShell(.overview, frost: GlassKind.black.frost, tint: GlassKind.black.tint) }
 
 /// A clear pane, the other end of the same dial.
 #Preview("Clear glass") { PreviewShell(.overview, frost: 0.08, tint: 0) }

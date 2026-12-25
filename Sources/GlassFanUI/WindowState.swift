@@ -16,8 +16,6 @@ final class WindowState {
     var screen: Screen { didSet { keep(screen.rawValue, Screen.storageKey) } }
     var frost: Double { didSet { keepGlass() } }
     var tint: Double { didSet { keepGlass() } }
-    /// Under the veils lies the system's glass, and not the window's blur.
-    var lens: Bool { didSet { keep(lens, GlassStyle.lensKey) } }
     /// Which fan the Fans screen shows: the overview points it at one before turning to it.
     var fan: Int { didSet { keep(fan, "fans.selected") } }
     /// One set of settings for every fan, each at its own maximum.
@@ -42,7 +40,6 @@ final class WindowState {
         let old = (defaults.object(forKey: GlassStyle.frostKey) == nil) != (defaults.object(forKey: GlassStyle.tintKey) == nil)
         frost = number(GlassStyle.frostKey, old ? 0.5 : glass.frost)
         tint = number(GlassStyle.tintKey, old ? (glass == .night ? -0.5 : 0.5) : glass.tint)
-        lens = defaults.bool(forKey: GlassStyle.lensKey)
         fan = defaults.integer(forKey: "fans.selected")
         fansLinked = defaults.bool(forKey: "fans.linked")
         sensorFilter = defaults.string(forKey: "sensors.filter").flatMap(SensorFilter.init) ?? .essential

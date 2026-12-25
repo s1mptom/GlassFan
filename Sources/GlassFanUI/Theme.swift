@@ -52,10 +52,14 @@ extension View {
     }
 }
 
-/// What a card stands on: a sheet lit from the top left, as the system's glass is. Drawn
-/// rather than made of glass: a dozen panes of it would each blur the window every frame.
+/// What a card stands on: glass that bends the window's backing at its edges, and on it a sheet
+/// lit from the top left, as the system's is.
 struct CardGround: View {
+    /// How much there is of the sheet. The glass under it is never half there, or what it bends
+    /// would show twice.
+    var strength = 1.0
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
@@ -73,6 +77,11 @@ struct CardGround: View {
                 lineWidth: 0.75))
             // White on a light window has no edge of its own.
             .overlay(shape.strokeBorder(Color.black.opacity(light ? 0.1 : 0), lineWidth: 0.5))
+            .opacity(strength)
+            .background {
+                // Solid backing has nothing to bend.
+                if LensGlassView.isAvailable, !reduceTransparency { LensBackdrop.card(light: light) }
+            }
     }
 }
 

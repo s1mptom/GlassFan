@@ -73,8 +73,9 @@ actual work.
 - **Liquid Glass throughout** — the screens are one grid of cards, the tabs sit in the
   window's own toolbar row, and each fan turns blades of tinted glass round a flat,
   frosted middle with its speed on it. The window's glass comes in five kinds — clear, frosted,
-  black, night and day — with frost and tone to fine-tune it. Black is made as the glass of
-  macOS 27's widgets is: it hardly blurs what lies behind the window, and bends it at the edges.
+  black, night and day — with frost and tone to fine-tune it. It is made as the glass of
+  macOS 27's widgets is, and so is every card in the window: what lies behind bends at their
+  edges, the more crisply the less frost there is.
   The selection is a drop of glass you can pick up. In the segmented controls it is the system's
   own on macOS 27; in the curve list, under a curve point being dragged,
   and on macOS 26 it is GlassFan's, made to the same recipe (below).

@@ -2,15 +2,11 @@ import SwiftUI
 import AppKit
 import FanKit
 
-/// Ready-made glass: both dials, and what lies under the veils, under one name. Chosen by eye over light and
+/// Ready-made glass: both dials under one name. Chosen by eye over light and
 /// dark wallpapers, to be told apart at a glance. The main text reads over any of them;
 /// coloured words and captions grow faint on Clear and Frosted over a white window.
 enum GlassKind: CaseIterable {
     case clear, frosted, black, night, day
-
-    /// Over the system's glass, which bends what is behind the window's edges and has a blur
-    /// of its own.
-    var lens: Bool { self == .black }
 
     var frost: Double {
         switch self {
@@ -43,8 +39,8 @@ enum GlassKind: CaseIterable {
     }
 
     /// The kind the dials stand at, to the percent they show; none once one has been moved.
-    static func inForce(frost: Double, tint: Double, lens: Bool) -> GlassKind? {
-        allCases.first { abs($0.frost - frost) < 0.005 && abs($0.tint - tint) < 0.005 && $0.lens == lens }
+    static func inForce(frost: Double, tint: Double) -> GlassKind? {
+        allCases.first { abs($0.frost - frost) < 0.005 && abs($0.tint - tint) < 0.005 }
     }
 }
 
@@ -54,7 +50,6 @@ enum GlassKind: CaseIterable {
 enum GlassStyle {
     static let frostKey = "glassFrost"
     static let tintKey = "glassTint"
-    static let lensKey = "glassLens"
 
     /// Out of the box the glass follows the system's appearance: a Mac in Dark Mode gets
     /// night, one in Light Mode gets day. Only a default - the moment a dial is touched
@@ -167,7 +162,7 @@ enum GlassStyle {
 }
 
 /// Behind-window blur with a radius, which is the one thing the public material
-/// cannot do.
+/// cannot do. For a system without the layers `LensGlassView` is made of.
 ///
 /// `NSVisualEffectView` blurs at a fixed radius per material, so all the Frost
 /// dial could do over it was lay down a veil - and "more frost" meant "more
@@ -246,50 +241,58 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-/// Window backing: the window's blur underneath, or the system's own glass, which bends what is
-/// behind the edges; over either a veil whose density and lightness are the user's two dials.
+/// Window backing: glass that bends what is behind the window's edges and blurs it as the Frost
+/// dial says, and over it the veils, whose density and lightness are the user's two dials.
 struct GlassBackground: View {
     private var window: WindowState { .shared }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let lens = window.lens && !reduceTransparency
+        let lens = LensGlassView.isAvailable && !reduceTransparency
         ZStack {
-            // Swapped at once, with the window's own blur, which knows no fade either. Two half-clear
-            // backings fading past each other let more light through than either does alone.
-            Group {
-                if lens, LensGlassView.isAvailable {
-                    LensBackdrop(frost: window.frost)
-                } else if lens {
-                    // The system's plain glass stands in. It blurs a window-size pane so much that
-                    // nothing is left of the bend at the edges.
-                    Color.clear.glassEffect(.regular, in: ConcentricRectangle())
-                } else if !WindowBlur.isAvailable {
-                    // With a real radius on the window there is nothing for a material
-                    // to add but its own tint, so it is left out; the veils sit straight
-                    // on the blurred desktop.
-                    VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
-                }
+            if lens {
+                LensBackdrop.window(frost: window.frost)
+            } else if !WindowBlur.isAvailable {
+                // With a real radius on the window there is nothing for a material
+                // to add but its own tint, so it is left out; the veils sit straight
+                // on the blurred desktop.
+                VisualEffectBackground(presence: GlassStyle.blurPresence(window.frost))
             }
-            .transition(.identity)
             GlassVeils(frost: window.frost, tint: window.tint)
-            if lens, LensGlassView.isAvailable { LensRim() }
+            if lens { LensRim() }
         }
         .ignoresSafeArea()
     }
 }
 
-/// The glass of macOS 27's widgets, for the whole window.
-private struct LensBackdrop: NSViewRepresentable {
-    let frost: Double
+/// The glass of macOS 27's widgets, for the whole window or for a card in it.
+struct LensBackdrop: NSViewRepresentable {
+    private let isCard: Bool
+    let inputs: [String: Double]
 
-    func makeNSView(context: Context) -> LensGlassView { LensGlassView(LensGlassView.backdrop()) }
+    static func window(frost: Double) -> Self { Self(isCard: false, inputs: ["inputBlurRadius": LensGlassView.blur(frost)]) }
+
+    /// Not blurred, for what comes through the window's glass is soft already. On dark glass it is
+    /// lighter than the window, or its bends would drown in the tone, but only up to a limit: over
+    /// a white page white text has to stand out on it. macOS 26 knows no such limit, and there it is
+    /// no lighter.
+    static func card(light: Bool) -> Self {
+        let lit = !light && LensGlassView.limitsLight, limit = lit ? 0.2 : 1
+        // Both limits: the second alone does nothing on a display that is showing HDR, as an XDR
+        // one always is. A plain screenshot does not tell.
+        return Self(isCard: true, inputs: ["inputBlurRadius": 0, "inputFaceColorMatrixWhite": lit ? 1.6 : 1,
+                                           "inputFaceColorMatrixMaxLuma": limit, "inputFaceColorMatrixMaxLumaSDR": limit])
+    }
+
+    func makeNSView(context: Context) -> LensGlassView {
+        LensGlassView(LensGlassView.backdrop(ofCard: isCard), corner: isCard ? Metrics.radius : nil)
+    }
 
     func updateNSView(_ view: LensGlassView, context: Context) {
         CATransaction.begin()
         // The dial is followed at once; only a kind that was pressed fades.
         CATransaction.setDisableActions(context.transaction.animation == nil)
-        view.set(frost: frost)
+        view.set(inputs)
         CATransaction.commit()
     }
 }
@@ -301,14 +304,15 @@ private struct LensRim: NSViewRepresentable {
     func updateNSView(_: LensGlassView, context: Context) {}
 }
 
-/// The system's glass put together from its own layers: what is behind the window, bent by the
-/// same filter as in every `glassEffect`, but hardly blurred, and light along the rim. None of
+/// The system's glass put together from its own layers: what is behind the view, bent by the
+/// same filter as in every `glassEffect`, blurred no more than it is told to, and light along the rim. None of
 /// the classes is public, so all of them are looked up at runtime, and each value is only set
 /// where there is a place for it. The numbers are measured on a widget, over black, over white
 /// and over bands moved by three points at a time.
 final class LensGlassView: NSView {
     private static let filterName = "glassBackground"
     private let content: CALayer
+    private let corner: CGFloat?
 
     static let isAvailable: Bool = {
         let types = (NSClassFromString("CAFilter") as? NSObject.Type)?
@@ -321,8 +325,10 @@ final class LensGlassView: NSView {
             && (filter() as? NSObject)?.value(forKey: "inputSourceSublayerName") as? String == "outline"
     }()
 
-    init(_ content: CALayer) {
+    /// Without a corner of its own it takes the window's.
+    init(_ content: CALayer, corner: CGFloat? = nil) {
         self.content = content
+        self.corner = corner
         super.init(frame: .zero)
         wantsLayer = true
         layer?.addSublayer(content)
@@ -330,11 +336,18 @@ final class LensGlassView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not in a nib") }
 
-    static func backdrop() -> CALayer {
+    /// A pane to look at. A press goes to what lies on it.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    static func backdrop(ofCard: Bool = false) -> CALayer {
         let backdrop = layer("CABackdropLayer"), outline = shape(lit: "CASDFOutputEffect", ["minimum": -10000.0, "maximum": 1.5])
         outline.name = "outline"
         backdrop.addSublayer(outline)
         set(["windowServerAware": true, "scale": 0.5], on: backdrop)
+        // The cards have no blur to hide half the pixels under. And they all bend one picture of
+        // what lies under the first of them, which halves their cost to the GPU: so nothing that
+        // belongs to a card may be drawn beneath its glass.
+        if ofCard { set(["scale": 1.0, "groupName": "cards"], on: backdrop) }
         backdrop.filters = [filter()]
         return backdrop
     }
@@ -349,19 +362,31 @@ final class LensGlassView: NSView {
         ])
     }
 
-    func set(frost: Double) {
-        content.setValue(Self.blur(frost), forKeyPath: "filters.\(Self.filterName).inputBlurRadius")
+    func set(_ inputs: [String: Double]) {
+        for (key, value) in inputs where Self.filterInputs.contains(key) {
+            content.setValue(value, forKeyPath: "filters.\(Self.filterName).\(key)")
+        }
     }
 
-    /// A widget has the first point of it; the dial goes on to about what plain glass has, twice over.
-    static func blur(_ frost: Double) -> Double { 1 + 11 * min(max(frost, 0), 1) }
+    /// A widget has the first point of it. The dial starts out slowly, for a few points more are
+    /// enough to lose the bends. It ends where the desktop can no longer be made out: a wider blur
+    /// would only cost more.
+    static func blur(_ frost: Double) -> Double { 1 + 20 * pow(min(max(frost, 0), 1), 2) }
 
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        fit(content, corner: windowCorner)
+        fit(content, corner: corner ?? windowCorner)
+        if corner != nil { set(Self.bend(of: bounds.size)) }
         CATransaction.commit()
+    }
+
+    /// A card's, deeper than the window's. The rim shows what lies nearly the whole amount away,
+    /// and past the far edge of a low card there is nothing but black.
+    static func bend(of card: CGSize) -> [String: Double] {
+        let amount = min(80, min(card.width, card.height))
+        return ["inputInnerRefractionAmount": -amount, "inputInnerRefractionHeight": amount / 3]
     }
 
     private func fit(_ layer: CALayer, corner: CGFloat) {
@@ -392,11 +417,22 @@ final class LensGlassView: NSView {
         return whole
     }
 
+    private static func bareFilter() -> NSObject? {
+        (NSClassFromString("CAFilter") as? NSObject.Type)?
+            .perform(NSSelectorFromString("filterWithType:"), with: filterName)?.takeUnretainedValue() as? NSObject
+    }
+
+    /// The values this system's filter has a place for.
+    private static let filterInputs =
+        Set(bareFilter()?.perform(NSSelectorFromString("inputKeys"))?.takeUnretainedValue() as? [String] ?? [])
+
+    static var limitsLight: Bool {
+        filterInputs.isSuperset(of: ["inputFaceColorMatrixMaxLuma", "inputFaceColorMatrixMaxLumaSDR"])
+    }
+
     private static func filter() -> Any {
-        guard let made = (NSClassFromString("CAFilter") as? NSObject.Type)?
-            .perform(NSSelectorFromString("filterWithType:"), with: filterName)?.takeUnretainedValue() as? NSObject else { return NSNull() }
+        guard let made = bareFilter() else { return NSNull() }
         made.setValue(filterName, forKey: "name")
-        let inputs = Set(made.perform(NSSelectorFromString("inputKeys"))?.takeUnretainedValue() as? [String] ?? [])
         let values: [String: Any] = [
             "inputSourceSublayerName": "outline",
             "inputInnerRefractionAmount": -60.0, "inputInnerRefractionHeight": 20.0,
@@ -408,7 +444,7 @@ final class LensGlassView: NSView {
             "inputBleedOpacity": 0.0, "inputShadowOpacity": 0.0, "inputRingShadowOpacity": 0.0,
             "inputKeyFillHighlightAmount": 0.0, "inputBlurFillDarkenOpacity": 0.0
         ]
-        for (key, value) in values where inputs.contains(key) { made.setValue(value, forKey: key) }
+        for (key, value) in values where filterInputs.contains(key) { made.setValue(value, forKey: key) }
         return made
     }
 
@@ -511,7 +547,7 @@ enum Diagnostics {
 /// Reports what it actually managed to change, because "the window looks opaque" and
 /// "the code that makes it transparent never ran" are indistinguishable from outside.
 struct WindowConfigurator: NSViewRepresentable {
-    /// The Frost dial, as a radius for the window server.
+    /// The Frost dial, as a radius for the window server, where there is no `LensGlassView`.
     var blurRadius: Int = 0
 
     func makeNSView(context: Context) -> NSView {
@@ -539,7 +575,7 @@ struct WindowConfigurator: NSViewRepresentable {
             Diagnostics.log("[window] isOpaque=\(window.isOpaque) "
                 + "background=\(window.backgroundColor.alphaComponent) "
                 + "clearedBackings=\(cleared) "
-                + "blur=\(WindowBlur.isAvailable ? "radius \(blurRadius)" : "material fallback")")
+                + "blur=\(LensGlassView.isAvailable ? "glass" : WindowBlur.isAvailable ? "radius \(blurRadius)" : "material fallback")")
         }
         return view
     }

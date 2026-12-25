@@ -173,7 +173,7 @@ struct MainWindow: View {
             GlassBackground()
             content
         }
-        .background(WindowConfigurator(blurRadius: WindowState.shared.lens ? 0 : WindowBlur.radius(for: WindowState.shared.frost)))
+        .background(WindowConfigurator(blurRadius: LensGlassView.isAvailable ? 0 : WindowBlur.radius(for: WindowState.shared.frost)))
         // Both, and they do different jobs. `preferredColorScheme` travels up to the
         // window and settles its chrome; only writing the environment value settles
         // the scheme the content is drawn against, which is what decides where

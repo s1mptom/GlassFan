@@ -9,7 +9,7 @@ struct GlassSettings: View {
     @Bindable private var window = WindowState.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var inForce: GlassKind? { .inForce(frost: window.frost, tint: window.tint, lens: window.lens) }
+    private var inForce: GlassKind? { .inForce(frost: window.frost, tint: window.tint) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -69,7 +69,6 @@ private extension GlassKind {
         withAnimation(.easeOut(duration: 0.25)) {
             WindowState.shared.frost = frost
             WindowState.shared.tint = tint
-            WindowState.shared.lens = lens
         }
     }
 }
@@ -112,7 +111,7 @@ private struct GlassSample: View {
     var body: some View {
         ZStack {
             Canvas { context, size in
-                context.addFilter(.blur(radius: kind.lens ? 1 : kind.frost * 10))
+                context.addFilter(.blur(radius: LensGlassView.blur(kind.frost) / 3))
                 // Past the edges, or the blur would draw in the emptiness beyond them.
                 let sky = CGRect(origin: .zero, size: size).insetBy(dx: -30, dy: -30)
                 context.fill(Path(sky), with: .linearGradient(
