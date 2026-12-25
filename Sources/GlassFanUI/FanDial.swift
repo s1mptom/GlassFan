@@ -26,6 +26,9 @@ struct FanDial: View {
     /// At sidebar size the reading is already spelled out next to the dial, and a
     /// second copy inside it just crowds the blades.
     var showsValue = true
+    /// For a fan held at a speed: that speed, for the number, and how far round the arc has got
+    /// to it. The blades go on turning as the fan does.
+    var setting: (rpm: Double, share: Double)?
 
     /// The disc runs at one of ten speeds rather than at a speed computed from the
     /// reading.
@@ -60,6 +63,7 @@ struct FanDial: View {
     /// on account of a dial moving by one part in five thousand. With the window
     /// closed, too.
     private var fraction: Double {
+        if let setting { return setting.share }
         guard rpm > 0, limits.maxRPM > 0 else { return 0 }
         let settled = (rpm / 50).rounded() * 50
         return min(max(settled / limits.maxRPM, 0), 1)
@@ -137,7 +141,7 @@ struct FanDial: View {
     /// without. A `strokeEnd` on a shape layer animates on the render server
     /// and costs the process nothing after the write.
     private var arc: some View {
-        ArcLayer(size: size, fraction: fraction, colors: arcColors,
+        ArcLayer(size: size, fraction: fraction, eases: setting == nil, colors: arcColors,
                  glow: showsValue ? glow : nil, glowColors: glowColors)
             .frame(width: size, height: size)
     }
@@ -226,7 +230,7 @@ struct FanDial: View {
 
     private var readout: some View {
         VStack(spacing: 0) {
-            Text(Format.rpm(rpm))
+            Text(Format.rpm(setting?.rpm ?? rpm))
                 // Four digits, and air between them and the hub's rim.
                 .font(.system(size: size * 0.212, weight: .semibold))
                 .monospacedDigit()
@@ -397,6 +401,8 @@ private struct SpinningDisc: NSViewRepresentable {
 private struct ArcLayer: NSViewRepresentable {
     let size: CGFloat
     let fraction: Double
+    /// Not under a hand, which it would trail behind.
+    let eases: Bool
     let colors: [CGColor]
     /// How strongly it shines, 0 to 1; `nil` for a dial too small to have a glow at all.
     let glow: Double?
@@ -492,6 +498,7 @@ private struct ArcLayer: NSViewRepresentable {
             state.fraction = fraction
             state.glow = glow
             CATransaction.begin()
+            CATransaction.setDisableActions(!eases)
             CATransaction.setAnimationDuration(0.5)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
             state.mask.strokeEnd = fraction

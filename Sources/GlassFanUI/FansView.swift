@@ -318,28 +318,7 @@ struct FansView: View {
 
     private func fixedPanel(_ fan: FanReading, _ settings: Binding<FanSettings>) -> some View {
         HeldEdit(settings.fixedRPM) { rpm in
-            VStack(spacing: 22) {
-                Spacer()
-                Text(Format.rpm(rpm.wrappedValue))
-                    .font(.system(size: 56, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.ink)
-                Text(L10n.t("об/мин", "rpm"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.quiet)
-                    .offset(y: -18)
-                // Rounded in the binding rather than declared as a step, which would
-                // have the control draw a tick for every fifty rpm across the range.
-                Slider(value: Binding(
-                    get: { rpm.wrappedValue },
-                    set: { rpm.wrappedValue = ($0 / 50).rounded() * 50 }
-                ), in: 0...fan.limits.maxRPM)
-                .tint(Palette.calm)
-                .accessibilityLabel(L10n.t("Обороты", "Speed"))
-                .accessibilityValue("\(Format.rpm(rpm.wrappedValue)) " + L10n.t("об/мин", "rpm"))
-                .padding(.horizontal, 40)
-                Spacer()
-            }
+            SpeedRing(rpm: rpm, limits: fan.limits, actualRPM: fan.actualRPM)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CardGround())
