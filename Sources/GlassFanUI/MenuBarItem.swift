@@ -72,8 +72,8 @@ final class MenuBarItem: NSObject {
         let content = HStack(spacing: 4) {
             ZStack {
                 // The warning is a hair narrower than the fan whose place it takes.
-                if symbol == "exclamationmark.triangle" { Image(systemName: "fan").hidden() }
-                Image(systemName: symbol)
+                if symbol == "exclamationmark.triangle" { FanGlyph().hidden() }
+                if symbol == "fan" { FanGlyph() } else { Image(systemName: symbol) }
             }
             if let temperature {
                 ZStack(alignment: .trailing) {
@@ -215,6 +215,37 @@ extension MenuBarItem: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 }
 #endif
+
+/// The dial in small, in the one ink the menu bar has: the light on each blade's leading edge,
+/// the glass faint behind it, and the middle left empty. Swept as `GlassBlades` are, but six,
+/// for seven run together at this size.
+private struct FanGlyph: View {
+    var body: some View {
+        Canvas { context, size in
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            let pen = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+            for _ in 0..<6 {
+                var glass = context
+                glass.opacity = 0.07
+                for step in 1...6 { glass.stroke(edge(Double(step) / 6), with: .foreground, style: pen) }
+                context.stroke(edge(0), with: .foreground, style: pen)
+                context.rotate(by: .degrees(60))
+            }
+        }
+        // As wide as the system's own fan, so that the items beside it stay put.
+        .frame(width: 17, height: 16)
+    }
+
+    /// The leading edge, or a line that far back across the blade.
+    private func edge(_ back: Double) -> Path {
+        Path { path in
+            path.addLines(stride(from: 0.0, through: 1, by: 0.1).map { t in
+                let r = 3.3 + 3.4 * t, angle = 0.2 - 0.95 * pow(t, 1.5) - back * (0.55 - 0.1 * t)
+                return CGPoint(x: r * sin(angle), y: -r * cos(angle))
+            })
+        }
+    }
+}
 
 /// Without a title bar a window will not take the keyboard unless it says it will.
 private final class MenuPanel: NSPanel {

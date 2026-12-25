@@ -3,8 +3,8 @@
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.18431,0.38824,0.72157,1.00000",
-          "srgb:0.06275,0.10196,0.23529,1.00000"
+          "srgb:0.18431,0.47059,0.86275,1.00000",
+          "srgb:0.07843,0.18824,0.43529,1.00000"
         ]
       }
     },
@@ -20,12 +20,12 @@
   ],
   "groups": [
     {
-      "name": "Hub",
+      "name": "Middle",
       "layers": [
         {
-          "image-name": "hub.svg",
-          "name": "hub",
-          "glass": true,
+          "image-name": "hairline.svg",
+          "name": "hairline",
+          "glass": false,
           "fill-specializations": [
             {
               "value": "none"
@@ -35,12 +35,30 @@
               "value": "none"
             }
           ]
+        },
+        {
+          "image-name": "middle.svg",
+          "name": "middle",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": "none"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.10196,0.17647,0.35294,1.00000",
+                  "srgb:0.10196,0.17647,0.35294,1.00000"
+                ]
+              }
+            }
+          ]
         }
       ],
-      "lighting": "individual",
-      "specular": true,
+      "specular": false,
       "shadow": {
-        "kind": "neutral",
+        "kind": "none",
         "opacity": 0.5
       },
       "translucency": {
@@ -52,9 +70,9 @@
       "name": "Blades",
       "layers": [
         {
-          "image-name": "blades.svg",
+          "image-name": "blades.png",
           "name": "blades",
-          "glass": true,
+          "glass": false,
           "fill-specializations": [
             {
               "value": "none"
@@ -66,23 +84,22 @@
           ]
         }
       ],
-      "lighting": "individual",
-      "specular": true,
+      "specular": false,
       "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
+        "kind": "none",
+        "opacity": 0.5
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.4
+        "enabled": false,
+        "value": 0.5
       }
     },
     {
-      "name": "Wake",
+      "name": "Dish",
       "layers": [
         {
-          "image-name": "wake.png",
-          "name": "wake",
+          "image-name": "dish.png",
+          "name": "dish",
           "glass": false,
           "fill-specializations": [
             {
