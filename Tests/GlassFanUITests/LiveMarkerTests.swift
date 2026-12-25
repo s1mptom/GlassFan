@@ -69,7 +69,7 @@ import Testing
         let view = LiveMarkerView()
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
         func show(_ x: Double) { view.show(dot: CGPoint(x: x, y: 100), label: .zero, reading: "", dimmed: false, duration: 0.8) }
-        func tail() -> CAAnimation? { view.layer!.sublayers![0].sublayers!.last!.animation(forKey: "tail") }
+        func tail() -> CAAnimation? { view.layer!.sublayers![0].sublayers![0].animation(forKey: "transform") }
         view.layoutSubtreeIfNeeded()
         show(20)
         #expect(tail() == nil)
@@ -78,6 +78,30 @@ import Testing
         #expect((run == nil) == NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         show(300)
         #expect(tail() === run)
+    }
+
+    @Test("Its pictures are drawn once, not with every reading nor every visit to the curve")
+    func pictures() {
+        func pictures(_ view: LiveMarkerView) -> [CGImage] {
+            view.layer!.sublayers![0].sublayers!.compactMap(\.contents).map { $0 as! CGImage }
+        }
+        let view = LiveMarkerView(), another = LiveMarkerView()
+        view.show(dot: .zero, label: .zero, reading: "60° · 1000", dimmed: false, duration: 0.8)
+        let first = pictures(view)
+        view.show(dot: CGPoint(x: 300, y: 100), label: .zero, reading: "80° · 4000", dimmed: false, duration: 0.8)
+        another.show(dot: .zero, label: .zero, reading: "60° · 1000", dimmed: false, duration: 0.8)
+        #expect(first.count == 2)
+        #expect(zip(first, pictures(view)).allSatisfy { $0 === $1 } && zip(first, pictures(another)).allSatisfy { $0 === $1 })
+    }
+
+    @Test("The bead stays on a dot that leaps straight back, though the tail folds under it")
+    func back() {
+        let there = glide(0, 200), back = glide(200, 0, at: 1)
+        let run = LiveMarkerView.run([there, back]), tail = lengths(there, back)
+        #expect(run.count == tail.count)
+        #expect(tail[1...15].min()! < 30 && run[1...15].min()! > 30)
+        // On a leap one way it is the tail's own length.
+        #expect(zip(LiveMarkerView.run([there]), lengths(there)).allSatisfy { abs($0 - $1) < 0.01 })
     }
 
     @Test("The demo's dot stands on its curve", arguments: [1, 3])

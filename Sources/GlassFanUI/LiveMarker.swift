@@ -33,15 +33,21 @@ struct LiveMarker: NSViewRepresentable {
 final class LiveMarkerView: NSView {
     private let dotLayer = CALayer()
     private let labelLayer = CALayer()
-    /// The dot's glow, inside its layer so that it goes where the dot goes.
+    /// The dot's parts, inside its layer so that they go where the dot goes, from the bottom
+    /// up. The tail is a picture, stretched to what the run asks for and turned the way the dot
+    /// came from; the bead is the drop of glass the dot becomes while it runs.
+    private let tailLayer = CALayer()
     private let glowLayer = CAGradientLayer()
-    /// Its tail, inside it as well: a hundred points long, stretched to what the run asks for
-    /// and turned the way the dot came from.
-    private let tailLayer = CAGradientLayer()
-    private static let tailLength: CGFloat = 100
+    private let discLayer = CALayer()
+    private let beadLayer = CALayer()
+    private static let tailSize = CGSize(width: 200, height: 70)
+    private static let beadSize = CGSize(width: 24, height: 24)
 
     /// What is drawn, so that nothing is rasterised twice for the same reading.
     private var drawnReading: String?
+    /// The dot's pictures, once for each colour: every visit to the curve makes a new view, and
+    /// drawing them there would hold up the drop on its way across the picker.
+    private static var pictures: [NSColor: (tail: CGImage?, bead: CGImage?)] = [:]
 
     /// Where they were last asked to be, in SwiftUI's coordinates, so a resize can put
     /// them back without waiting for the next reading.
@@ -66,28 +72,20 @@ final class LiveMarkerView: NSView {
         layer = root
         wantsLayer = true
         dotLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        dotLayer.cornerRadius = diameter / 2
+        discLayer.frame = dotLayer.bounds
+        discLayer.cornerRadius = diameter / 2
         glowLayer.type = .radial
         glowLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
         glowLayer.endPoint = CGPoint(x: 1, y: 1)
         glowLayer.locations = [0, 0.3, 0.6, 1]
         glowLayer.frame = dotLayer.bounds.insetBy(dx: -18, dy: -18)
-        dotLayer.addSublayer(glowLayer)
-        let length = Self.tailLength, middle = diameter / 2
-        let taper = CGMutablePath()
-        taper.move(to: .zero)
-        taper.addQuadCurve(to: CGPoint(x: length, y: middle), control: CGPoint(x: length * 0.4, y: middle * 0.6))
-        taper.addQuadCurve(to: CGPoint(x: 0, y: diameter), control: CGPoint(x: length * 0.4, y: middle * 1.4))
-        let mask = CAShapeLayer()
-        mask.path = taper
-        tailLayer.mask = mask
-        tailLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        tailLayer.endPoint = CGPoint(x: 1, y: 0.5)
         tailLayer.anchorPoint = CGPoint(x: 0, y: 0.5)
-        tailLayer.bounds = CGRect(x: 0, y: 0, width: length, height: diameter)
-        tailLayer.position = CGPoint(x: middle, y: middle)
+        tailLayer.bounds.size = Self.tailSize
         tailLayer.transform = Self.stretch(.zero)
-        dotLayer.addSublayer(tailLayer)
+        beadLayer.bounds.size = Self.beadSize
+        beadLayer.opacity = 0
+        for layer in [tailLayer, beadLayer] { layer.position = CGPoint(x: diameter / 2, y: diameter / 2) }
+        [tailLayer, glowLayer, discLayer, beadLayer].forEach(dotLayer.addSublayer)
     }
 
     required init?(coder: NSCoder) { fatalError("LiveMarkerView is not made from a nib") }
@@ -120,8 +118,8 @@ final class LiveMarkerView: NSView {
 
     // MARK: Drawing
 
-    /// Both layers' pictures. Only the label's changes with the reading; the dot is the
-    /// same disc for ever, and is a rounded rectangle rather than a picture.
+    /// The label's picture, which changes with the reading, and the dot's, which change only
+    /// with its colour.
     private func redraw() {
         let appearance = effectiveAppearance
         let scale = window?.backingScaleFactor ?? 2
@@ -134,9 +132,13 @@ final class LiveMarkerView: NSView {
             surface = NSColor(Palette.surface)
         }
         withoutAnimation {
-            dotLayer.backgroundColor = heat.cgColor
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let pictures = Self.pictures[heat] ?? (Self.tailPicture(heat, dark: dark), Self.beadPicture(heat, dark: dark))
+            Self.pictures[heat] = pictures
+            discLayer.backgroundColor = heat.cgColor
             glowLayer.colors = [0.5, 0.25, 0.07, 0].map { heat.withAlphaComponent($0).cgColor }
-            tailLayer.colors = [0.9, 0].map { heat.withAlphaComponent($0).cgColor }
+            tailLayer.contents = pictures.tail
+            beadLayer.contents = pictures.bead
             if let reading = drawnReading,
                let (image, size) = pill(reading, ink: ink, surface: surface,
                                         appearance: appearance, scale: scale) {
@@ -181,6 +183,76 @@ final class LiveMarkerView: NSView {
         return context.makeImage().map { ($0, size) }
     }
 
+    /// Colour and coverage at each place, `x` from the left edge and `y` up from the middle.
+    private static func picture(_ size: CGSize, scale: Int, _ colour: (Double, Double) -> (rgb: SIMD3<Double>, alpha: Double)) -> CGImage? {
+        let width = Int(size.width) * scale, height = Int(size.height) * scale
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for row in 0..<height {
+            for column in 0..<width {
+                let (rgb, alpha) = colour((Double(column) + 0.5) / Double(scale), (Double(height) / 2 - Double(row) - 0.5) / Double(scale))
+                let at = (row * width + column) * 4, premultiplied = (rgb * alpha * 255).clamped(lowerBound: .zero, upperBound: .init(repeating: alpha * 255))
+                for channel in 0..<3 { pixels[at + channel] = UInt8(premultiplied[channel]) }
+                pixels[at + 3] = UInt8(alpha * 255)
+            }
+        }
+        return CGDataProvider(data: Data(pixels) as CFData).flatMap {
+            CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                    provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
+    }
+
+    private static func channels(_ colour: NSColor) -> SIMD3<Double> {
+        SIMD3(colour.redComponent, colour.greenComponent, colour.blueComponent)
+    }
+
+    private static func smoothstep(_ from: Double, _ to: Double, _ x: Double) -> Double {
+        let t = min(max((x - from) / (to - from), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Light rather than a shape: a hot heart that thins, in a haze that spreads and reddens
+    /// as it gets older, and no edge anywhere.
+    private static func tailPicture(_ heat: NSColor, dark: Bool) -> CGImage? {
+        let warm = channels(heat), hot = warm + (SIMD3(1, 1, 1) - warm) * (dark ? 0.65 : 0.25)
+        let old = warm + (SIMD3(0.95, 0.3, 0.55) - warm) * (dark ? 0.8 : 0.4)
+        // All blur: at twice or three times the pixels it looks the same and takes ten times as long.
+        return picture(tailSize, scale: 1) { x, y in
+            let age = x / tailSize.width, left = 1 - age, end = smoothstep(0, 0.25, left)
+            let heart = exp(-pow(y / (3.4 * pow(left, 0.6) + 0.4), 2)) * pow(left, 1.7) * end
+            let haze = exp(-pow(y / (6 + 10 * sin(.pi * pow(age, 0.55))), 2)) * pow(left, 1.2) * end * 0.42 * min(age * 10, 1)
+            let glow = warm + (old - warm) * min(age * 1.1 + min(abs(y) / 13, 1) * 0.25, 1)
+            return (glow + (hot - glow) * heart * left * 0.9, 1 - (1 - heart * 0.95) * (1 - haze))
+        }
+    }
+
+    /// The dot under a bead of glass a little wider than itself: the dot a fifth bigger, its
+    /// colour gathered once more along the bead's edge, light on the rim, most of it from
+    /// above, parting a little into red and blue, and a dark line round it.
+    private static func beadPicture(_ heat: NSColor, dark: Bool) -> CGImage? {
+        let warm = channels(heat), white = SIMD3<Double>(1, 1, 1), radius = 9.0
+        return picture(beadSize, scale: 3) { x, y in
+            let x = x - beadSize.width / 2, out = hypot(x, y), depth = radius - out, up = y / max(out, 0.01)
+            func rim(_ depth: Double) -> Double {
+                exp(-pow((depth - 0.7) / 0.75, 2)) * (0.12 + 0.75 * pow(max(up, 0), 1.5) + 0.3 * pow(max(-up, 0), 2))
+            }
+            let inside = smoothstep(-0.4, 0.4, depth)
+            var rgb = SIMD3<Double>.zero, alpha = 0.0
+            func lay(_ colour: SIMD3<Double>, _ cover: Double) {
+                let total = cover + alpha * (1 - cover)
+                if total > 0 { rgb = (colour * cover + rgb * alpha * (1 - cover)) / total }
+                alpha = total
+            }
+            lay(.zero, exp(-pow((depth + 0.45) / 0.5, 2)) * (dark ? 0.4 : 0.2))
+            lay(white, inside * (dark ? 0.08 : 0.25))
+            lay(warm, inside * 0.5 * exp(-pow((depth - 1) / 1.4, 2)) * (0.65 - 0.35 * up))
+            lay(warm + (white - warm) * 0.28 * exp(-(x * x + pow(y - 3, 2)) / 9), smoothstep(7, 6.2, out))
+            let light = SIMD3(rim(depth + 0.15), rim(depth), rim(depth - 0.15)) * inside, most = light.max()
+            if most > 0 { lay(light / most, most) }
+            return (rgb, alpha)
+        }
+    }
+
     // MARK: Moving
 
     private func place(animated: Bool, duration: CFTimeInterval = 0.8) {
@@ -191,7 +263,7 @@ final class LiveMarkerView: NSView {
             drawTail(for: glide.duration + Self.tailLag)
         } else if !animated {
             glides = []
-            tailLayer.removeAnimation(forKey: "tail")
+            stopTail()
         }
         move(labelLayer, to: flipped(labelAt), animated: animated, duration: duration)
     }
@@ -241,18 +313,37 @@ final class LiveMarkerView: NSView {
     /// The way from the dot to its tail's end, every thirtieth of a second from the start of
     /// the last of its glides until they meet.
     static func tail(_ glides: [Glide]) -> [CGVector] {
+        let places = places(glides)
+        return zip(places, places.dropFirst(lagSteps)).map { CGVector(dx: $0.x - $1.x, dy: $0.y - $1.y) }
+    }
+
+    /// How far the dot has gone in the tail's time, at the same moments. A leap back passes its
+    /// own tail's end, where the tail is nothing and the dot is at its fastest.
+    static func run(_ glides: [Glide]) -> [CGFloat] {
+        let places = places(glides)
+        let steps = zip(places, places.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        return places.indices.dropLast(lagSteps).map { steps[$0..<$0 + lagSteps].reduce(0, +) }
+    }
+
+    private static let lagSteps = Int((tailLag * 30).rounded())
+
+    /// Where the dot is every thirtieth of a second, from a tail's time before its last glide
+    /// until that glide's tail is gone.
+    private static func places(_ glides: [Glide]) -> [CGPoint] {
         guard let now = glides.last else { return [] }
-        return stride(from: 0, through: now.duration + tailLag, by: 1.0 / 30).map {
-            let time = now.start + $0, dot = now.place(at: time), then = time - tailLag
-            let end = (glides.last { $0.start <= then } ?? glides[0]).place(at: then)
-            return CGVector(dx: end.x - dot.x, dy: end.y - dot.y)
+        return (-lagSteps...Int((now.duration * 30).rounded()) + lagSteps).map {
+            let time = now.start + Double($0) / 30
+            return (glides.last { $0.start <= time } ?? glides[0]).place(at: time)
         }
     }
 
+    /// A short tail is a thin one too, or a nudge would puff.
     private static func stretch(_ way: CGVector) -> CATransform3D {
-        // Never quite nothing: a layer flattened to that has no direction to turn from.
-        CATransform3DScale(CATransform3DMakeRotation(atan2(way.dy, way.dx), 0, 0, 1),
-                           max(hypot(way.dx, way.dy), 0.1) / tailLength, 1, 1)
+        let length = hypot(way.dx, way.dy)
+        // Never quite nothing: a layer flattened to that has no direction to turn from. And
+        // longer than the way, for the end of the picture is too faint to see.
+        return CATransform3DScale(CATransform3DMakeRotation(atan2(way.dy, way.dx), 0, 0, 1),
+                                  max(length * 1.2, 0.1) / tailSize.width, 0.35 + 0.65 * min(length / 70, 1), 1)
     }
 
     private func drawTail(for duration: CFTimeInterval) {
@@ -260,11 +351,22 @@ final class LiveMarkerView: NSView {
         // Under the dot all the way: nothing to see, and nothing for the window server to draw.
         guard ways.contains(where: { hypot($0.dx, $0.dy) > diameter / 2 }),
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        else { tailLayer.removeAnimation(forKey: "tail"); return }
-        let run = CAKeyframeAnimation(keyPath: "transform")
-        run.values = ways.map { Self.stretch($0) }
-        run.duration = duration
-        tailLayer.add(run, forKey: "tail")
+        else { stopTail(); return }
+        func run(_ layer: CALayer, _ key: String, _ values: [Any]) {
+            let run = CAKeyframeAnimation(keyPath: key)
+            run.values = values
+            run.duration = duration
+            layer.add(run, forKey: key)
+        }
+        run(tailLayer, "transform", ways.map { Self.stretch($0) })
+        let lift = Self.run(glides).map { Self.smoothstep(6, 30, $0) }
+        run(beadLayer, "opacity", lift)
+        run(beadLayer, "transform.scale", lift.map { 0.65 + 0.35 * $0 })
+    }
+
+    private func stopTail() {
+        tailLayer.removeAllAnimations()
+        beadLayer.removeAllAnimations()
     }
 
     private func set(opacity: Float, on layer: CALayer, animated: Bool) {
